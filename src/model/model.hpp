@@ -50,7 +50,7 @@ namespace agents {
             model(std::size_t places, std::int64_t think_us);
 
             // A language model instead of the script, if the program was
-            // built with llama.cpp (HPX_DEMO_WITH_LLAMA)
+            // built with llama.cpp (ACCRETIX_WITH_LLAMA)
             //
             // \param path     the model, a GGUF file
             // \param places   the number of requests it decodes together

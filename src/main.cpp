@@ -136,7 +136,7 @@ int main(int argc, char* argv[])
 {
     using namespace hpx::program_options;
 
-    options_description desc("hpx-agents [options]");
+    options_description desc("accretix [options]");
     // clang-format off
     desc.add_options()
         ("questions", value<std::string>()->default_value("questions/heat.txt"),
@@ -149,7 +149,7 @@ int main(int argc, char* argv[])
          "time the scripted model thinks about a request, in microseconds")
         ("model-file", value<std::string>()->default_value(""),
          "a language model (GGUF) instead of the scripted one, needs a build "
-         "with HPX_DEMO_WITH_LLAMA")
+         "with ACCRETIX_WITH_LLAMA")
         ("model-threads", value<int>()->default_value(8),
          "the number of compute threads of the language model")
         ("model-grammar", value<bool>()->default_value(false),

@@ -7,7 +7,7 @@
 #include <hpx/hpx.hpp>
 
 #include "model/model.hpp"
-#if defined(HPX_DEMO_HAVE_LLAMA)
+#if defined(ACCRETIX_HAVE_LLAMA)
 #include "model/language_model.hpp"
 #endif
 
@@ -139,13 +139,13 @@ namespace agents {
             [[maybe_unused]] bool const grammar)
           : places_(static_cast<std::ptrdiff_t>(places))
         {
-#if defined(HPX_DEMO_HAVE_LLAMA)
+#if defined(ACCRETIX_HAVE_LLAMA)
             language_model_ = std::make_shared<language_model>(
                 path, places, threads, grammar);
 #else
             throw std::runtime_error(
                 "this program is built without llama.cpp, see "
-                "HPX_DEMO_WITH_LLAMA");
+                "ACCRETIX_WITH_LLAMA");
 #endif
         }
 
@@ -159,7 +159,7 @@ namespace agents {
                 hpx::experimental::scope_exit([this]() { places_.release(); });
 
             ++requests_;
-#if defined(HPX_DEMO_HAVE_LLAMA)
+#if defined(ACCRETIX_HAVE_LLAMA)
             if (language_model_)
                 return language_model_->next_call(c);
 #endif

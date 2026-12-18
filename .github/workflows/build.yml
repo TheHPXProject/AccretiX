@@ -58,7 +58,7 @@ jobs:
       shell: bash
       run: |
         cmake -S . -B build-llama -G Ninja -DCMAKE_BUILD_TYPE=Release \
-          -DHPX_DEMO_WITH_LLAMA=ON -DHPX_DEMO_WITH_TESTS=OFF
+          -DACCRETIX_WITH_LLAMA=ON -DACCRETIX_WITH_TESTS=OFF
 
     - name: Build with the language model
       shell: bash

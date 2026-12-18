@@ -16,7 +16,7 @@ find_program(HPXRUN hpxrun.py HINTS "${HPX_PREFIX}/bin" REQUIRED)
 # processing units. The runners of GitHub for private repositories have only 2,
 # so 2 is the default; all localities of a test share the same cores, which the
 # tests don't mind.
-set(HPX_DEMO_TEST_THREADS
+set(ACCRETIX_TEST_THREADS
     2
     CACHE STRING "Number of HPX worker threads of each locality in the tests"
 )
@@ -27,8 +27,8 @@ function(add_demo_test name localities)
   add_test(
     NAME demo.${name}
     COMMAND
-      "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:hpx-agents> -l
-      ${localities} -t ${HPX_DEMO_TEST_THREADS} -p tcp -- --questions
+      "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:accretix> -l
+      ${localities} -t ${ACCRETIX_TEST_THREADS} -p tcp -- --questions
       "${PROJECT_SOURCE_DIR}/questions/heat.txt" ${ARGN}
   )
 

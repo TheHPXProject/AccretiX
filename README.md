@@ -97,10 +97,10 @@ The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engi
 ```bash
 git clone -b hpx-engine https://github.com/TheHPXProject/llama.cpp
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmake/HPX \
-    -DHPX_DEMO_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
+    -DACCRETIX_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
 ninja -C build
 curl -LO https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
-hpxrun.py build/src/hpx-agents -l 1 -t 4 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 40
+hpxrun.py build/src/accretix -l 1 -t 4 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 40
 ```
 
 Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
@@ -109,7 +109,7 @@ One engine decodes the requests of all agents together, `--places` at a time. ll
 
 ### Tests
 
-The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DHPX_DEMO_WITH_TESTS=OFF` leaves them out, and `-DHPX_DEMO_TEST_THREADS=<n>` sets the number of worker threads of each locality (2 by default).
+The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DACCRETIX_WITH_TESTS=OFF` leaves them out, and `-DACCRETIX_TEST_THREADS=<n>` sets the number of worker threads of each locality (2 by default).
 
 The CI (`.github/workflows/build.yml`) builds the demonstrator without and with the language model and runs the tests, in the image `ghcr.io/thehpxproject/llama-hpx-engine` with HPX and the installed engine. The workflow "HPX engine image" of TheHPXProject/llama.cpp builds that image on demand, and every night when HPX or llama.cpp has changed.
 
@@ -118,7 +118,7 @@ The CI (`.github/workflows/build.yml`) builds the demonstrator without and with 
 Start it with HPX's `hpxrun.py`, for instance on four localities:
 
 ```bash
-hpxrun.py build/src/hpx-agents -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
+hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 ```
 
 | option | default | meaning |
@@ -127,7 +127,7 @@ hpxrun.py build/src/hpx-agents -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--agents` | 16 | agents at a time |
 | `--places` | 4 | requests the model works on at a time |
 | `--think-us` | 1000 | how long the scripted model thinks per request |
-| `--model-file` | | a language model (GGUF) instead of the scripted one, needs `HPX_DEMO_WITH_LLAMA` |
+| `--model-file` | | a language model (GGUF) instead of the scripted one, needs `ACCRETIX_WITH_LLAMA` |
 | `--model-threads` | 8 | llama.cpp's compute threads |
 | `--model-grammar` | 0 | let the replies follow the grammar of the chat template, which allows only valid calls; the models then can't write arithmetic into an argument, which they prefer for differences |
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
