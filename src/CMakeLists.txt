@@ -18,3 +18,10 @@ target_link_libraries(
 )
 
 target_compile_options(hpx-agents PRIVATE -Wall -Wextra)
+
+# the language model, see language_model.hpp
+if(HPX_DEMO_WITH_LLAMA)
+  target_sources(hpx-agents PRIVATE model/language_model.cpp)
+  target_compile_definitions(hpx-agents PRIVATE HPX_DEMO_HAVE_LLAMA)
+  target_link_libraries(hpx-agents PRIVATE llama-hpx-engine)
+endif()

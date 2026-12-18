@@ -69,9 +69,16 @@ int hpx_main(hpx::program_options::variables_map& vm)
     options.park_every = vm["park-every"].as<std::size_t>();
     options.lose_every = vm["lose-every"].as<std::size_t>();
 
-    // The model lives here, next to the hub. All agents share it.
-    agents::model const m(hpx::new_<agents::server::model>(hpx::find_here(),
-        vm["places"].as<std::size_t>(), vm["think-us"].as<std::int64_t>()));
+    // The model lives here, next to the hub. All agents share it: a language
+    // model if a model file is given, otherwise the scripted replacement.
+    std::string const model_file = vm["model-file"].as<std::string>();
+    agents::model const m = model_file.empty() ?
+        agents::model(hpx::new_<agents::server::model>(hpx::find_here(),
+            vm["places"].as<std::size_t>(),
+            vm["think-us"].as<std::int64_t>())) :
+        agents::model(
+            hpx::new_<agents::server::model>(hpx::find_here(), model_file,
+                vm["places"].as<std::size_t>(), vm["model-threads"].as<int>()));
 
     std::vector<std::string> questions;
     for (task const& t : tasks)
@@ -139,7 +146,12 @@ int main(int argc, char* argv[])
         ("places", value<std::size_t>()->default_value(4),
          "number of requests the model works on at the same time")
         ("think-us", value<std::int64_t>()->default_value(1000),
-         "time the model thinks about a request, in microseconds")
+         "time the scripted model thinks about a request, in microseconds")
+        ("model-file", value<std::string>()->default_value(""),
+         "a language model (GGUF) instead of the scripted one, needs a build "
+         "with HPX_DEMO_WITH_LLAMA")
+        ("model-threads", value<int>()->default_value(8),
+         "the number of compute threads of the language model")
         ("move-every", value<std::size_t>()->default_value(0),
          "agents move to another locality after so many steps")
         ("park-every", value<std::size_t>()->default_value(0),

@@ -80,6 +80,34 @@ namespace agents {
                     static_cast<std::size_t>(a[2]));
             }
         }
+        else if (s.call.name == "find_step" && a.size() == 3)
+        {
+            // The first step at which the point has reached the temperature,
+            // from below or from above. A model can't search for it well by
+            // reading values one by one.
+            auto const rods = get_rods(c);
+            if (!is_index(a[0], rods.size()))
+                s.error = "there is no such result";
+            else if (!is_index(a[1], temperatures::points))
+                s.error = "there is no such point";
+            else
+            {
+                auto const u = simulate(rods[static_cast<std::size_t>(a[0])]);
+                auto const point = static_cast<std::size_t>(a[1]);
+                bool const rising = u(point, 0) <= a[2];
+
+                s.error = "the point doesn't reach this temperature";
+                for (std::size_t n = 0; n <= temperatures::steps; ++n)
+                {
+                    if (rising ? u(point, n) >= a[2] : u(point, n) <= a[2])
+                    {
+                        s.result = static_cast<double>(n);
+                        s.error.clear();
+                        break;
+                    }
+                }
+            }
+        }
         else if (s.call.name == "answer" && a.size() == 1)
         {
             s.result = a[0];

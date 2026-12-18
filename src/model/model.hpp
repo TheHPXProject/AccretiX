@@ -22,6 +22,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <string>
 
 namespace agents {
 
@@ -30,8 +32,13 @@ namespace agents {
     // question, and the earlier steps with their results.
     tool_call choose_next_call(conversation const& c);
 
+    class language_model;    // see language_model.hpp
+
     namespace server {
 
+        // The model that all agents share. It is either the scripted
+        // replacement (choose_next_call), or a language model in the HPX
+        // engine of llama.cpp, if the program was built with it.
         struct model : hpx::components::component_base<model>
         {
             model() = default;
@@ -41,6 +48,16 @@ namespace agents {
             // \param think_us  how long it thinks about each one, in
             //                  microseconds
             model(std::size_t places, std::int64_t think_us);
+
+            // A language model instead of the script, if the program was
+            // built with llama.cpp (HPX_DEMO_WITH_LLAMA)
+            //
+            // \param path     the model, a GGUF file
+            // \param places   the number of requests it decodes together
+            // \param threads  the number of llama.cpp's compute threads
+            model(std::string const& path, std::size_t places, int threads);
+
+            ~model();
 
             // Chooses the next step for an agent. Waits for a free place first,
             // like a request to a real model. The waiting thread is suspended
@@ -55,6 +72,7 @@ namespace agents {
 
         private:
             hpx::counting_semaphore_var<> places_{1};
+            std::shared_ptr<language_model> language_model_;
             std::chrono::microseconds think_time_{0};
             std::atomic<std::size_t> requests_{0};
         };
