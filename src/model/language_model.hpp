@@ -37,8 +37,10 @@ namespace agents {
         // \param path     the model, a GGUF file
         // \param places   the number of requests the engine decodes together
         // \param threads  the number of llama.cpp's compute threads
-        language_model(
-            std::string const& path, std::size_t places, int threads);
+        // \param grammar  whether the replies follow the grammar of the
+        //                 template, which allows only valid calls
+        language_model(std::string const& path, std::size_t places, int threads,
+            bool grammar = true);
 
         // stops the engine, and frees the model
         ~language_model();
@@ -56,5 +58,6 @@ namespace agents {
     private:
         struct impl;
         std::unique_ptr<impl> impl_;
+        bool use_grammar_;
     };
 }    // namespace agents

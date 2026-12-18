@@ -346,9 +346,10 @@ namespace agents {
         }
     };
 
-    language_model::language_model(
-        std::string const& path, std::size_t const places, int const threads)
+    language_model::language_model(std::string const& path,
+        std::size_t const places, int const threads, bool const grammar)
       : impl_(std::make_unique<impl>())
+      , use_grammar_(grammar)
     {
         init_llama();
 
@@ -421,6 +422,21 @@ namespace agents {
             session.prompt().str(), /*add_special=*/false,
             /*parse_special=*/true);
         request.decode_budget = max_reply_tokens;
+
+        // The grammar of the template allows only valid calls of the tools.
+        // A lazy grammar applies only after a trigger, which the engine
+        // doesn't support; such a reply stays unconstrained. The grammar
+        // starts after the generation prompt, which is fed to it first.
+        common_params_sampling constraints;
+        session.apply_sampling(constraints);
+        if (use_grammar_ && !constraints.grammar_lazy &&
+            !constraints.grammar.grammar.empty())
+        {
+            request.sampling.grammar = constraints.grammar.grammar;
+            request.sampling.grammar_prefix = common_tokenize(impl_->vocab,
+                session.generation_prompt(), /*add_special=*/false,
+                /*parse_special=*/true);
+        }
 
         // The agent waits here without using a core, while the engine
         // decodes its request together with those of other agents.

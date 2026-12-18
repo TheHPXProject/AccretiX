@@ -76,9 +76,9 @@ int hpx_main(hpx::program_options::variables_map& vm)
         agents::model(hpx::new_<agents::server::model>(hpx::find_here(),
             vm["places"].as<std::size_t>(),
             vm["think-us"].as<std::int64_t>())) :
-        agents::model(
-            hpx::new_<agents::server::model>(hpx::find_here(), model_file,
-                vm["places"].as<std::size_t>(), vm["model-threads"].as<int>()));
+        agents::model(hpx::new_<agents::server::model>(hpx::find_here(),
+            model_file, vm["places"].as<std::size_t>(),
+            vm["model-threads"].as<int>(), vm["model-grammar"].as<bool>()));
 
     std::vector<std::string> questions;
     for (task const& t : tasks)
@@ -152,6 +152,8 @@ int main(int argc, char* argv[])
          "with HPX_DEMO_WITH_LLAMA")
         ("model-threads", value<int>()->default_value(8),
          "the number of compute threads of the language model")
+        ("model-grammar", value<bool>()->default_value(true),
+         "whether the language model may only write valid calls of tools")
         ("move-every", value<std::size_t>()->default_value(0),
          "agents move to another locality after so many steps")
         ("park-every", value<std::size_t>()->default_value(0),

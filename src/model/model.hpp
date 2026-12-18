@@ -55,7 +55,10 @@ namespace agents {
             // \param path     the model, a GGUF file
             // \param places   the number of requests it decodes together
             // \param threads  the number of llama.cpp's compute threads
-            model(std::string const& path, std::size_t places, int threads);
+            // \param grammar  whether the replies follow the grammar of the
+            //                 template
+            model(std::string const& path, std::size_t places, int threads,
+                bool grammar);
 
             ~model();
 

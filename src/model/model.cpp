@@ -135,12 +135,13 @@ namespace agents {
         }
 
         model::model([[maybe_unused]] std::string const& path,
-            std::size_t const places, [[maybe_unused]] int const threads)
+            std::size_t const places, [[maybe_unused]] int const threads,
+            [[maybe_unused]] bool const grammar)
           : places_(static_cast<std::ptrdiff_t>(places))
         {
 #if defined(HPX_DEMO_HAVE_LLAMA)
-            language_model_ =
-                std::make_shared<language_model>(path, places, threads);
+            language_model_ = std::make_shared<language_model>(
+                path, places, threads, grammar);
 #else
             throw std::runtime_error(
                 "this program is built without llama.cpp, see "
