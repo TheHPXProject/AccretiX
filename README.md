@@ -4,7 +4,7 @@
      Distributed under the Boost Software License, Version 1.0. (See accompanying
      file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt) -->
 
-# A demonstrator for HPX on Blackhole cards: agents that explore a simulation
+# AccretiX: agents that explore a simulation, with HPX on Blackhole cards
 
 Agents answer questions about a heated rod. Each agent asks a language model what to do next, calls a tool, looks at the result, and goes on until it can answer. HPX runs the agents as components that can migrate, on localities that can come and go, on the host and on the RISC-V cores of a Tenstorrent Blackhole card.
 
@@ -15,9 +15,55 @@ The task is small, but complete: running a tool, judging its result and trying a
 | | what | state |
 |---|---|---|
 | 1 | hub, agents, tools, and a scripted replacement for the model, on one machine | works |
-| 2 | the HPX engine of llama.cpp with a small model, as a component | started |
-| 3 | localities on the card that start, join, leave and are killed | planned |
+| 2 | the HPX engine of llama.cpp with a small model, as a component | works: Qwen3-4B answers 30 of 30 right, Qwen3-1.7B 22 |
+| 3 | localities on the card that start, join, leave and are killed | in progress, on a branch of its own |
 | 4 | a backend of llama.cpp for the Tensix cores | planned |
+
+## How it works
+
+The **hub** runs on the first locality, the host. It reads the questions, creates an agent for each (at most `--agents` at a time), and places the agents on the other localities in turn. It keeps a copy of each agent's conversation, so that it can create a lost agent again.
+
+An **agent** is an HPX component that can migrate. Its whole state is its conversation: the question and the steps so far. One step asks the model for the next call of a tool, runs the tool, and adds the result. An agent ends when it calls `answer`.
+
+The **model** is a component on the host that all agents share. It is a scripted replacement, or a language model in the HPX engine of llama.cpp: one HPX task that decodes the requests of all agents together, `--places` at a time. An agent waits for its reply on a future, without using a core.
+
+The **tools** simulate the rod again whenever they need its temperatures, so that an agent can continue on any locality:
+
+| tool | what it gives |
+|---|---|
+| `run_simulation(left, right, initial)` | the number of a result: a rod whose ends keep their temperature |
+| `read_value(result, point, step)` | the temperature of a point at a time step |
+| `find_step(result, point, temperature)` | the first time step at which a point reaches a temperature |
+| `answer(value)` | the answer, and ends the agent |
+
+The 30 **questions** in `questions/heat.txt` are of three kinds, ten each: the temperature of a point after some steps (*read*), how much warmer one point is than another (*difference*), and after how many steps the middle reaches a temperature (*when*).
+
+## Results
+
+On a node with 48 cores (Rostam at LSU), one locality, 16 agents:
+
+| model | read | difference | when | all | time |
+|---|---|---|---|---|---|
+| the scripted replacement, also with agents moved, parked and lost on 1, 2 and 4 localities | 10 | 10 | 10 | 30/30 | under 1 s |
+| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF) (Q8_0), 8 places | 10 | 10 | 10 | **30/30** | 380 s |
+| [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) (Q8_0), 8 places | 10 | 2 | 10 | 22/30 | 456 s |
+| Qwen3-4B with `--model-grammar=1` | 10 | 0 | 10 | 20/30 | 441 s |
+
+- **`find_step` makes the *when* questions possible.** Without it, a small model has to search for the step by reading values, and got none of them right.
+- **The models write a difference as arithmetic in an argument**, `{"value": 64.47 - 35.52}`, which isn't JSON. The demonstrator evaluates a number with one operator. With the grammar of the chat template the models can't write that, and their first number becomes the answer; so the grammar is off by default.
+- Qwen3-1.7B mostly subtracts the wrong values.
+- With the agents on a second locality, parked after each step, the language model on the host answered 6 of 6 sampled questions right.
+
+The answers of the scripted replacement are the same in every run, also with agents that are moved, parked and lost: the tests check this.
+
+## What it found in HPX
+
+| | |
+|---|---|
+| [HPX#8704](https://github.com/TheHPXProject/hpx/pull/8704) | the component storage failed for components that hold references and futures; rewritten, and a storage became a host of components like a locality, which AGAS hands their deletion to |
+| [HPX#8707](https://github.com/TheHPXProject/hpx/pull/8707) | `--hpx:bind=none` still bound the worker threads; threads started from them, like llama.cpp's, inherited that and shared one core |
+
+The engine therefore gives llama.cpp's compute threads a CPU mask of their own: the processing units that HPX's worker threads aren't bound to.
 
 ## The parts
 
@@ -25,8 +71,9 @@ The task is small, but complete: running a tool, judging its result and trying a
 |---|---|
 | `src/agents/conversation.hpp` | the question and the steps so far |
 | `src/tools/simulation.cpp` | the heated rod: 21 points, 2000 time steps |
-| `src/tools/tools.cpp` | `run_simulation`, `read_value` and `answer` |
-| `src/model/model.cpp` | the model as a component with a limited number of places; for now a scripted replacement |
+| `src/tools/tools.cpp` | `run_simulation`, `read_value`, `find_step` and `answer` |
+| `src/model/model.cpp` | the model as a component with a limited number of places: a scripted replacement, or a language model |
+| `src/model/language_model.cpp` | a language model in the HPX engine of llama.cpp: the conversation as a chat with the tools, and the reply as a call of a tool |
 | `src/agents/agent.cpp` | an agent: a component that can migrate. One step asks the model, runs the tool, and remembers where it ran |
 | `src/agents/hub.cpp` | creates the agents, places them on the other localities, and can move, park or lose them for tests |
 | `src/main.cpp` | reads the questions, prints the answers, and returns 0 only if all are right |
@@ -43,14 +90,35 @@ ninja -C build
 ctest --test-dir build --output-on-failure
 ```
 
-The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DHPX_DEMO_WITH_TESTS=OFF` leaves them out.
+### With a language model
+
+The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp. llama.cpp is then built as a part of the demonstrator:
+
+```bash
+git clone -b hpx-engine https://github.com/TheHPXProject/llama.cpp
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmake/HPX \
+    -DACCRETIX_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
+ninja -C build
+curl -LO https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
+hpxrun.py build/src/accretix -l 1 -t 4 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 40
+```
+
+Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
+
+One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads get the processing units that HPX's worker threads aren't bound to.
+
+### Tests
+
+The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DACCRETIX_WITH_TESTS=OFF` leaves them out, and `-DACCRETIX_TEST_THREADS=<n>` sets the number of worker threads of each locality (2 by default).
+
+The CI (`.github/workflows/build.yml`) builds the demonstrator without and with the language model and runs the tests, in the image `ghcr.io/thehpxproject/llama-hpx-engine` with HPX and the installed engine. The workflow "HPX engine image" of TheHPXProject/llama.cpp builds that image on demand, and every night when HPX or llama.cpp has changed.
 
 ## Running
 
 Start it with HPX's `hpxrun.py`, for instance on four localities:
 
 ```bash
-hpxrun.py build/hpx-agents -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
+hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 ```
 
 | option | default | meaning |
@@ -59,6 +127,9 @@ hpxrun.py build/hpx-agents -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--agents` | 16 | agents at a time |
 | `--places` | 4 | requests the model works on at a time |
 | `--think-us` | 1000 | how long the scripted model thinks per request |
+| `--model-file` | | a language model (GGUF) instead of the scripted one, needs `ACCRETIX_WITH_LLAMA` |
+| `--model-threads` | 8 | llama.cpp's compute threads |
+| `--model-grammar` | 0 | let the replies follow the grammar of the chat template, which allows only valid calls; the models then can't write arithmetic into an argument, which they prefer for differences |
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
 | `--park-every` | 0 | park an agent in a component storage after this many steps, and re-create it on the next locality |
 | `--lose-every` | 0 | throw an agent away after this many steps; the hub re-creates it from its conversation |

@@ -12,14 +12,23 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 find_program(HPXRUN hpxrun.py HINTS "${HPX_PREFIX}/bin" REQUIRED)
 
+# HPX refuses to start a locality with more threads than the machine has
+# processing units. The runners of GitHub for private repositories have only 2,
+# so 2 is the default; all localities of a test share the same cores, which the
+# tests don't mind.
+set(ACCRETIX_TEST_THREADS
+    2
+    CACHE STRING "Number of HPX worker threads of each locality in the tests"
+)
+
 # Adds a test that runs the demonstrator on the given number of localities, with
 # the given options of the demonstrator
 function(add_demo_test name localities)
   add_test(
     NAME demo.${name}
     COMMAND
-      "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:hpx-agents> -l
-      ${localities} -t 4 -p tcp -- --questions
+      "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:accretix> -l
+      ${localities} -t ${ACCRETIX_TEST_THREADS} -p tcp -- --questions
       "${PROJECT_SOURCE_DIR}/questions/heat.txt" ${ARGN}
   )
 

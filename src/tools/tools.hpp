@@ -18,6 +18,8 @@ namespace agents {
     //
     // run_simulation(left, right, initial)   the number of the result, from 0
     // read_value(result, point, step)        a temperature
+    // find_step(result, point, temperature)  the first step at which the
+    //                                        point reaches the temperature
     // answer(value)                          the value, and ends the agent
     //
     // A wrong call doesn't throw, as it isn't an error of the program. It gives

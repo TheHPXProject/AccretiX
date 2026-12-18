@@ -7,6 +7,9 @@
 #include <hpx/hpx.hpp>
 
 #include "model/model.hpp"
+#if defined(ACCRETIX_HAVE_LLAMA)
+#include "model/language_model.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -15,6 +18,7 @@
 #include <cstdint>
 #include <mutex>
 #include <regex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -130,6 +134,23 @@ namespace agents {
         {
         }
 
+        model::model([[maybe_unused]] std::string const& path,
+            std::size_t const places, [[maybe_unused]] int const threads,
+            [[maybe_unused]] bool const grammar)
+          : places_(static_cast<std::ptrdiff_t>(places))
+        {
+#if defined(ACCRETIX_HAVE_LLAMA)
+            language_model_ = std::make_shared<language_model>(
+                path, places, threads, grammar);
+#else
+            throw std::runtime_error(
+                "this program is built without llama.cpp, see "
+                "ACCRETIX_WITH_LLAMA");
+#endif
+        }
+
+        model::~model() = default;
+
         tool_call model::ask(conversation const& c)
         {
             // the place is free again when this function ends, in any way
@@ -137,10 +158,13 @@ namespace agents {
             auto const release =
                 hpx::experimental::scope_exit([this]() { places_.release(); });
 
+            ++requests_;
+#if defined(ACCRETIX_HAVE_LLAMA)
+            if (language_model_)
+                return language_model_->next_call(c);
+#endif
             if (think_time_.count() != 0)
                 hpx::this_thread::sleep_for(think_time_);
-
-            ++requests_;
             return choose_next_call(c);
         }
 

@@ -1,0 +1,63 @@
+//  Copyright (c) 2026 TheHPXProject
+//
+//  SPDX-License-Identifier: BSL-1.0
+//  Distributed under the Boost Software License, Version 1.0. (See accompanying
+//  file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+#pragma once
+
+#include <hpx/config.hpp>
+
+#include "agents/conversation.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <string>
+
+namespace agents {
+
+    // A language model that chooses the next call of a tool.
+    //
+    // It runs in the HPX engine of llama.cpp (tools/hpx-continuous-batch-gate
+    // of the branch hpx-engine of TheHPXProject/llama.cpp): one HPX task that
+    // decodes the requests of all agents together, so that many agents share
+    // one copy of the model. A request returns a future, and the agent that
+    // waits for it is suspended without using a core.
+    //
+    // For each request, the conversation is turned into a chat with the tools,
+    // with the chat template of the model. The reply of the model is parsed
+    // into a call of a tool. Nothing constrains the reply yet: a call that
+    // doesn't fit becomes an error step, which the model sees the next time.
+    //
+    // The interface doesn't show llama.cpp, so that only the file that
+    // implements it needs llama.cpp's headers.
+    class language_model
+    {
+    public:
+        // \param path     the model, a GGUF file
+        // \param places   the number of requests the engine decodes together
+        // \param threads  the number of llama.cpp's compute threads
+        // \param grammar  whether the replies follow the grammar of the
+        //                 template, which allows only valid calls
+        language_model(std::string const& path, std::size_t places, int threads,
+            bool grammar = false);
+
+        // stops the engine, and frees the model
+        ~language_model();
+
+        language_model(language_model const&) = delete;
+        language_model(language_model&&) = delete;
+        language_model& operator=(language_model const&) = delete;
+        language_model& operator=(language_model&&) = delete;
+
+        // Asks the model for the next call of a tool. A reply that isn't a
+        // call gives a call without a name, which run_tool reports as an
+        // error.
+        tool_call next_call(conversation const& c);
+
+    private:
+        struct impl;
+        std::unique_ptr<impl> impl_;
+        bool use_grammar_;
+    };
+}    // namespace agents

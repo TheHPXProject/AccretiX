@@ -10,8 +10,8 @@
 # https://reuse.software/spec-3.3/ for details.
 
 version = 1
-SPDX-PackageName = "HPX demonstrator for Blackhole cards"
-SPDX-PackageDownloadLocation = "https://github.com/TheHPXProject/hpx-blackhole-demo"
+SPDX-PackageName = "AccretiX, an HPX demonstrator for Blackhole cards"
+SPDX-PackageDownloadLocation = "https://github.com/TheHPXProject/AccretiX"
 
 # The license text referenced by the file headers
 [[annotations]]
