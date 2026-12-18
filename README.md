@@ -4,7 +4,7 @@
      Distributed under the Boost Software License, Version 1.0. (See accompanying
      file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt) -->
 
-# A demonstrator for HPX on Blackhole cards: agents that explore a simulation
+# AccretiX: agents that explore a simulation, with HPX on Blackhole cards
 
 Agents answer questions about a heated rod. Each agent asks a language model what to do next, calls a tool, looks at the result, and goes on until it can answer. HPX runs the agents as components that can migrate, on localities that can come and go, on the host and on the RISC-V cores of a Tenstorrent Blackhole card.
 
@@ -111,7 +111,7 @@ One engine decodes the requests of all agents together, `--places` at a time. ll
 
 The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DHPX_DEMO_WITH_TESTS=OFF` leaves them out.
 
-The CI (`.github/workflows/build.yml`) builds the demonstrator without and with the language model and runs the tests, in the image `ghcr.io/thehpxproject/llama-hpx-engine` with HPX and the installed engine. The workflow "HPX engine image" of TheHPXProject/llama.cpp builds that image on demand.
+The CI (`.github/workflows/build.yml`) builds the demonstrator without and with the language model and runs the tests, in the image `ghcr.io/thehpxproject/llama-hpx-engine` with HPX and the installed engine. The workflow "HPX engine image" of TheHPXProject/llama.cpp builds that image on demand, and every night when HPX or llama.cpp has changed.
 
 ## Running
 
