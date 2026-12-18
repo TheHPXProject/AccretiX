@@ -40,7 +40,7 @@ namespace agents {
         // \param grammar  whether the replies follow the grammar of the
         //                 template, which allows only valid calls
         language_model(std::string const& path, std::size_t places, int threads,
-            bool grammar = true);
+            bool grammar = false);
 
         // stops the engine, and frees the model
         ~language_model();

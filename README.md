@@ -15,7 +15,7 @@ The plan, the decisions behind it and the results are in [chapter 17 of the stud
 | | what | state |
 |---|---|---|
 | 1 | hub, agents, tools, and a scripted replacement for the model, on one machine | works |
-| 2 | the HPX engine of llama.cpp with a small model, as a component | works, with Qwen3-1.7B: 22 of 30 right |
+| 2 | the HPX engine of llama.cpp with a small model, as a component | works: Qwen3-4B answers 30 of 30 right, Qwen3-1.7B 22 |
 | 3 | localities on the card that start, join, leave and are killed | planned |
 | 4 | a backend of llama.cpp for the Tensix cores | planned |
 
@@ -53,7 +53,7 @@ git clone -b hpx-engine https://github.com/TheHPXProject/llama.cpp
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmake/HPX \
     -DHPX_DEMO_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
 ninja -C build
-hpxrun.py build/src/hpx-agents -l 1 -t 4 -- --model-file Qwen3-1.7B-Q8_0.gguf --places 8 --agents 16
+hpxrun.py build/src/hpx-agents -l 1 -t 4 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16
 ```
 
 One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads get the processing units that HPX's worker threads aren't bound to.
@@ -78,6 +78,7 @@ hpxrun.py build/src/hpx-agents -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--think-us` | 1000 | how long the scripted model thinks per request |
 | `--model-file` | | a language model (GGUF) instead of the scripted one, needs `HPX_DEMO_WITH_LLAMA` |
 | `--model-threads` | 8 | llama.cpp's compute threads |
+| `--model-grammar` | 0 | let the replies follow the grammar of the chat template, which allows only valid calls; the models then can't write arithmetic into an argument, which they prefer for differences |
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
 | `--park-every` | 0 | park an agent in a component storage after this many steps, and re-create it on the next locality |
 | `--lose-every` | 0 | throw an agent away after this many steps; the hub re-creates it from its conversation |
