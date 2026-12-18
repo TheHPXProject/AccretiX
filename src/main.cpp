@@ -5,20 +5,27 @@
 //  file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 // The program: reads questions with known answers, lets the agents answer them,
-// and compares. It is started on several localities with hpxrun.py. hpx_main
-// runs only on the first one, the host; the others wait for agents.
+// and compares. It is started with hpxrun.py, on one or several localities.
+// hpx_main runs on the first one, the host, and on the localities that the
+// host starts later. Those started by hpxrun.py only wait for agents.
 
+#include <hpx/hpx.hpp>
 #include <hpx/hpx_init.hpp>
+#include <hpx/modules/string_util.hpp>
 
 #include "agents/hub.hpp"
+#include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,10 +58,27 @@ namespace {
         }
         return tasks;
     }
+
+    // "a,b,c" -> {"a", "b", "c"}, and "" -> {}
+    std::vector<std::string> split(std::string const& list)
+    {
+        // char_separator drops empty items by default
+        hpx::string_util::char_separator const separator(",");
+        hpx::string_util::tokenizer const items(list, separator);
+        return {items.begin(), items.end()};
+    }
 }    // namespace
 
 int hpx_main(hpx::program_options::variables_map& vm)
 {
+    // A locality that the host has started: it only waits for agents, until
+    // the host lets it go.
+    if (hpx::get_locality_id() != 0)
+    {
+        return agents::run_started_locality(
+            std::chrono::milliseconds(vm["detect-ms"].as<std::size_t>()));
+    }
+
     auto const tasks = read_tasks(vm["questions"].as<std::string>());
     if (tasks.empty())
     {
@@ -68,6 +92,38 @@ int hpx_main(hpx::program_options::variables_map& vm)
     options.move_every = vm["move-every"].as<std::size_t>();
     options.park_every = vm["park-every"].as<std::size_t>();
     options.lose_every = vm["lose-every"].as<std::size_t>();
+    options.kill_every = vm["kill-every"].as<std::size_t>();
+
+    // The localities the host starts itself, before the agents begin. They
+    // run this program as well.
+    std::optional<agents::localities> started;
+    std::size_t const start = vm["start-localities"].as<std::size_t>();
+    if (start != 0)
+    {
+        agents::locality_options lo;
+        lo.program = vm.count("remote-program") != 0 ?
+            vm["remote-program"].as<std::string>() :
+            hpx::util::get_executable_filename();
+        lo.hosts = split(vm["hosts"].as<std::string>());
+        lo.arguments.push_back("--hpx:threads=" +
+            std::to_string(vm["locality-threads"].as<std::size_t>()));
+        lo.start_timeout =
+            std::chrono::seconds(vm["start-timeout"].as<std::size_t>());
+
+        // the started localities watch the hub as well, with the same time
+        lo.detect =
+            std::chrono::milliseconds(vm["detect-ms"].as<std::size_t>());
+        lo.arguments.push_back(
+            "--detect-ms=" + std::to_string(lo.detect.count()));
+
+        started.emplace(std::move(lo));
+        hpx::chrono::high_resolution_timer const timer;
+        for (std::size_t i = 0; i != start; ++i)
+            started->start();
+        std::printf(
+            "started %zu localities in %.3f s\n", start, timer.elapsed());
+        options.started = &*started;
+    }
 
     // The model lives here, next to the hub. All agents share it: a language
     // model if a model file is given, otherwise the scripted replacement.
@@ -127,6 +183,14 @@ int hpx_main(hpx::program_options::variables_map& vm)
     for (auto const& [reason, n] : reasons)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
 
+    // Let the started localities go, before this one ends.
+    if (started)
+    {
+        std::printf("localities started: %zu, gone during the run: %zu\n",
+            started->started(), started->gone());
+        started.reset();
+    }
+
     // 0 only if all answers are right, for the tests
     hpx::finalize();
     return right == tasks.size() ? 0 : 1;
@@ -161,10 +225,36 @@ int main(int argc, char* argv[])
         ("park-every", value<std::size_t>()->default_value(0),
          "agents are stored and created again after so many steps")
         ("lose-every", value<std::size_t>()->default_value(0),
-         "agents are lost after so many steps, to test that they continue");
+         "agents are lost after so many steps, to test that they continue")
+        ("start-localities", value<std::size_t>()->default_value(0),
+         "localities the host starts itself before the agents begin; needs "
+         "--hpx:expect-connecting-localities")
+        ("hosts", value<std::string>()->default_value(""),
+         "where the started localities run, in turn, separated by commas; "
+         "empty: on this machine. They are started with ssh")
+        ("remote-program", value<std::string>(),
+         "path of this program on the hosts; default: the one running here")
+        ("locality-threads", value<std::size_t>()->default_value(4),
+         "number of threads of each started locality")
+        ("start-timeout", value<std::size_t>()->default_value(60),
+         "seconds a started locality may take to connect and join")
+        ("detect-ms", value<std::size_t>()->default_value(0),
+         "milliseconds without an answer after which supervision takes a "
+         "started locality for gone; 0: HPX's default, 60 s")
+        ("kill-every", value<std::size_t>()->default_value(0),
+         "a started locality is killed after so many steps of all agents "
+         "together, to test that its agents continue elsewhere");
     // clang-format on
 
     hpx::init_params params;
     params.desc_cmdline = desc;
+
+    // Localities may be killed while the application runs. Messages to them
+    // fail then, and HPX ignores the failure if nobody waits for it.
+    //
+    // hpx.enable_fault_tolerance must stay off: with it, the TCP parcelport
+    // keeps messages to a locality it can't connect to queued for good,
+    // instead of failing them. Supervision waits for such a message when it
+    // checks the localities, and then never notices that one has gone.
     return hpx::init(argc, argv, params);
 }

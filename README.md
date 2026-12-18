@@ -16,7 +16,7 @@ The task is small, but complete: running a tool, judging its result and trying a
 |---|---|---|
 | 1 | hub, agents, tools, and a scripted replacement for the model, on one machine | works |
 | 2 | the HPX engine of llama.cpp with a small model, as a component | works: Qwen3-4B answers 30 of 30 right, Qwen3-1.7B 22 |
-| 3 | localities on the card that start, join, leave and are killed | in progress, on a branch of its own |
+| 3 | localities on the card that start, join, leave and are killed | in progress: starting localities and killing them works |
 | 4 | a backend of llama.cpp for the Tensix cores | planned |
 
 ## How it works
@@ -76,13 +76,14 @@ The engine therefore gives llama.cpp's compute threads a CPU mask of their own: 
 | `src/model/language_model.cpp` | a language model in the HPX engine of llama.cpp: the conversation as a chat with the tools, and the reply as a call of a tool |
 | `src/agents/agent.cpp` | an agent: a component that can migrate. One step asks the model, runs the tool, and remembers where it ran |
 | `src/agents/hub.cpp` | creates the agents, places them on the other localities, and can move, park or lose them for tests |
+| `src/agents/localities.cpp` | starts localities while the program runs, adds them to HPX's supervision, notices when they are gone, and can kill them for tests |
 | `src/main.cpp` | reads the questions, prints the answers, and returns 0 only if all are right |
 | `questions/heat.txt` | 30 questions with their right answers |
 | `tests/CMakeLists.txt` | the runs of the demonstrator as tests |
 
 ## Building
 
-It needs HPX with the distributed runtime, a parcelport (TCP), and the component storage of [HPX#8704](https://github.com/TheHPXProject/hpx/pull/8704):
+It needs HPX with the distributed runtime, a parcelport (TCP), supervision (`HPX_WITH_SUPERVISION=ON`), and the component storage of [HPX#8704](https://github.com/TheHPXProject/hpx/pull/8704). Killing localities also needs a fix of HPX's default write handler, which isn't in HPX yet: without it, a message to a killed locality can end the program.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<HPX build or install>/lib/cmake/HPX
@@ -133,6 +134,27 @@ hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
 | `--park-every` | 0 | park an agent in a component storage after this many steps, and re-create it on the next locality |
 | `--lose-every` | 0 | throw an agent away after this many steps; the hub re-creates it from its conversation |
+
+### Localities that come and go
+
+With `--start-localities`, the program starts localities itself, after HPX has started, and places agents only on those. They connect to the running program (`--hpx:connect`), and HPX's supervision watches them. Agents on a locality that is gone, or killed with `--kill-every`, go on elsewhere from their last step:
+
+```bash
+hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
+    --start-localities=3 --kill-every=10 --detect-ms=2000
+```
+
+| option | default | meaning |
+|---|---|---|
+| `--start-localities` | 0 | localities started before the agents begin; needs `--hpx:expect-connecting-localities` |
+| `--hosts` | empty | where they run, in turn, separated by commas, started with ssh; empty: on this machine |
+| `--remote-program` | this program | the path of the program on those hosts |
+| `--locality-threads` | 4 | threads of each started locality |
+| `--start-timeout` | 60 | seconds a locality may take to connect and join |
+| `--detect-ms` | 0 | how long supervision waits for an answer before it takes a locality for gone; 0: HPX's default, 60 s |
+| `--kill-every` | 0 | kill a started locality after this many steps of all agents together |
+
+An agent on a started locality is created there, and moves to or from it by being created anew from its last step, not by migration: migration involves up to four localities, and doesn't recover if one of them is lost in between. A started locality ends by itself if the program doesn't answer any more. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
 
 In Debug builds with one locality, add `--hpx:expect-connecting-localities` if agents are moved or parked: HPX asserts that networking is on when a migrated object is called.
 

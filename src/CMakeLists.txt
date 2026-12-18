@@ -6,8 +6,14 @@
 
 # The program: the hub, the agents, the tools, and the model
 add_executable(
-  accretix main.cpp agents/agent.cpp agents/hub.cpp model/model.cpp
-           tools/simulation.cpp tools/tools.cpp
+  accretix
+  main.cpp
+  agents/agent.cpp
+  agents/hub.cpp
+  agents/localities.cpp
+  model/model.cpp
+  tools/simulation.cpp
+  tools/tools.cpp
 )
 
 # the sources include each other as "agents/agent.hpp" and so on
@@ -15,6 +21,7 @@ target_include_directories(accretix PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 target_link_libraries(
   accretix PRIVATE HPX::hpx HPX::component_storage_component
+                   HPX::process_component HPX::supervision_dispatch_component
 )
 
 target_compile_options(accretix PRIVATE -Wall -Wextra)

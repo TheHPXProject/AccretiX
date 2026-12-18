@@ -14,6 +14,7 @@
 #pragma once
 
 #include "agents/conversation.hpp"
+#include "agents/localities.hpp"
 #include "model/model.hpp"
 
 #include <cstddef>
@@ -22,7 +23,7 @@
 
 namespace agents {
 
-    // The last three are for tests, and show what the design can do.
+    // The last four are for tests, and show what the design can do.
     struct hub_options
     {
         std::size_t agents = 16;       // that work at the same time
@@ -30,6 +31,13 @@ namespace agents {
         std::size_t move_every = 0;    // steps, 0: agents don't move
         std::size_t park_every = 0;    // steps, 0: agents aren't parked
         std::size_t lose_every = 0;    // steps, 0: no agent is lost
+        std::size_t kill_every = 0;    // steps of all agents together, 0: no
+                                       // started locality is killed
+
+        // The localities the hub has started. If there are any, agents live
+        // only on those of them that are still there. Without any, on all
+        // other localities that HPX knows, for instance those of hpxrun.py.
+        localities const* started = nullptr;
     };
 
     // What has become of a question
