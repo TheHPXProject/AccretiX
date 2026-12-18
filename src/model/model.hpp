@@ -16,7 +16,7 @@
 
 #include <hpx/hpx.hpp>
 
-#include "conversation.hpp"
+#include "agents/conversation.hpp"
 
 #include <atomic>
 #include <chrono>

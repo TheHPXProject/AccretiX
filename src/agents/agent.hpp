@@ -14,8 +14,8 @@
 
 #include <hpx/hpx.hpp>
 
-#include "conversation.hpp"
-#include "model.hpp"
+#include "agents/conversation.hpp"
+#include "model/model.hpp"
 
 #include <utility>
 

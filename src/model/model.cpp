@@ -6,7 +6,7 @@
 
 #include <hpx/hpx.hpp>
 
-#include "model.hpp"
+#include "model/model.hpp"
 
 #include <algorithm>
 #include <chrono>

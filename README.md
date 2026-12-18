@@ -23,14 +23,15 @@ The plan, the decisions behind it and the results are in [chapter 17 of the stud
 
 | file | what it is |
 |---|---|
-| `src/conversation.hpp` | the question and the steps so far |
-| `src/simulation.cpp` | the heated rod: 21 points, 2000 time steps |
-| `src/tools.cpp` | `run_simulation`, `read_value` and `answer` |
-| `src/model.cpp` | the model as a component with a limited number of places; for now a scripted replacement |
-| `src/agent.cpp` | an agent: a component that can migrate. One step asks the model, runs the tool, and remembers where it ran |
-| `src/hub.cpp` | creates the agents, places them on the other localities, and can move, park or lose them for tests |
+| `src/agents/conversation.hpp` | the question and the steps so far |
+| `src/tools/simulation.cpp` | the heated rod: 21 points, 2000 time steps |
+| `src/tools/tools.cpp` | `run_simulation`, `read_value` and `answer` |
+| `src/model/model.cpp` | the model as a component with a limited number of places; for now a scripted replacement |
+| `src/agents/agent.cpp` | an agent: a component that can migrate. One step asks the model, runs the tool, and remembers where it ran |
+| `src/agents/hub.cpp` | creates the agents, places them on the other localities, and can move, park or lose them for tests |
 | `src/main.cpp` | reads the questions, prints the answers, and returns 0 only if all are right |
 | `questions/heat.txt` | 30 questions with their right answers |
+| `tests/CMakeLists.txt` | the runs of the demonstrator as tests |
 
 ## Building
 
@@ -39,7 +40,10 @@ It needs HPX with the distributed runtime, a parcelport (TCP), and the component
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<HPX build or install>/lib/cmake/HPX
 ninja -C build
+ctest --test-dir build --output-on-failure
 ```
+
+The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DHPX_DEMO_WITH_TESTS=OFF` leaves them out.
 
 ## Running
 

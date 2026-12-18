@@ -1,0 +1,47 @@
+# Copyright (c) 2026 TheHPXProject
+#
+# SPDX-License-Identifier: BSL-1.0
+# Distributed under the Boost Software License, Version 1.0. (See accompanying
+# file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+# Checks the formatting of the C++ and CMake files with the same versions of
+# the tools as HPX: clang-format 20 and cmake-format 0.6.13
+
+name: Formatting
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  clang-format:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: clang-format
+      shell: bash
+      run: |
+        pipx install clang-format==20.1.8
+        clang-format --version
+        shopt -s globstar
+        clang-format -i src/**/*.cpp src/**/*.hpp
+        git diff --exit-code
+
+  cmake-format:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: cmake-format
+      shell: bash
+      run: |
+        pipx install cmakelang==0.6.13
+        pipx inject cmakelang pyyaml
+        cmake-format --version
+        shopt -s globstar
+        cmake-format -i **/CMakeLists.txt
+        git diff --exit-code

@@ -5,22 +5,16 @@
 # file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 cmake_minimum_required(VERSION 3.20)
-project(hpx_agents CXX)
+project(hpx_blackhole_demo CXX)
 
-find_package(HPX REQUIRED)    # with the distributed runtime
+# HPX with the distributed runtime, a parcelport, and the component storage
+find_package(HPX REQUIRED)
 
-add_executable(
-  hpx-agents
-  src/agent.cpp
-  src/hub.cpp
-  src/main.cpp
-  src/model.cpp
-  src/simulation.cpp
-  src/tools.cpp
-)
+option(HPX_DEMO_WITH_TESTS "Run the demonstrator as tests with ctest" ON)
 
-target_link_libraries(
-  hpx-agents PRIVATE HPX::hpx HPX::component_storage_component
-)
+add_subdirectory(src)
 
-target_compile_options(hpx-agents PRIVATE -Wall -Wextra)
+if(HPX_DEMO_WITH_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

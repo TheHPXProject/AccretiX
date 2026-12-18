@@ -4,9 +4,9 @@
 //  Distributed under the Boost Software License, Version 1.0. (See accompanying
 //  file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-#include "tools.hpp"
+#include "tools/tools.hpp"
 
-#include "simulation.hpp"
+#include "tools/simulation.hpp"
 
 #include <cmath>
 #include <cstddef>

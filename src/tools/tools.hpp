@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "conversation.hpp"
+#include "agents/conversation.hpp"
 
 namespace agents {
 

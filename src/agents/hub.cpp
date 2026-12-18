@@ -7,11 +7,11 @@
 #include <hpx/hpx.hpp>
 #include <hpx/include/component_storage.hpp>
 
-#include "hub.hpp"
+#include "agents/hub.hpp"
 
-#include "agent.hpp"
-#include "conversation.hpp"
-#include "model.hpp"
+#include "agents/agent.hpp"
+#include "agents/conversation.hpp"
+#include "model/model.hpp"
 
 #include <atomic>
 #include <cstddef>

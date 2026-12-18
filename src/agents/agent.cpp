@@ -6,9 +6,9 @@
 
 #include <hpx/hpx.hpp>
 
-#include "agent.hpp"
+#include "agents/agent.hpp"
 
-#include "tools.hpp"
+#include "tools/tools.hpp"
 
 #include <utility>
 

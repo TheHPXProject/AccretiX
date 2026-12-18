@@ -13,8 +13,8 @@
 
 #pragma once
 
-#include "conversation.hpp"
-#include "model.hpp"
+#include "agents/conversation.hpp"
+#include "model/model.hpp"
 
 #include <cstddef>
 #include <string>

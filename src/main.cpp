@@ -10,8 +10,8 @@
 
 #include <hpx/hpx_init.hpp>
 
-#include "hub.hpp"
-#include "model.hpp"
+#include "agents/hub.hpp"
+#include "model/model.hpp"
 
 #include <cmath>
 #include <cstddef>
