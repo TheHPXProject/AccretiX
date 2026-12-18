@@ -36,9 +36,9 @@ namespace agents {
     namespace {
 
         // The tools as the model sees them. Their parameters are in the order
-        // of the arguments of tool_call (see tools.hpp). The texts are those
-        // of the trial of small models in the study (chapter 17), so that the
-        // results can be compared.
+        // of the arguments of tool_call (see tools.hpp). The texts stay the
+        // same from one model to the next, so that the results of different
+        // models can be compared.
         struct parameter
         {
             char const* name;
