@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -52,7 +53,21 @@ namespace agents {
         {
             agent a;
             hpx::id_type where;
+
+            // counts the agent on a started locality, which leaves only once
+            // no agent is there any more (see localities::occupy)
+            std::shared_ptr<void> occupancy;
         };
+
+        // An agent that is placed on a locality
+        placed_agent placed(
+            agent a, hpx::id_type const& where, hub_options const& options)
+        {
+            std::shared_ptr<void> occupancy;
+            if (options.started != nullptr)
+                occupancy = options.started->occupy(where);
+            return {std::move(a), where, std::move(occupancy)};
+        }
 
         // Whether a locality was started by the hub, and can be killed or
         // leave while the agents run.
@@ -64,11 +79,11 @@ namespace agents {
         // Creates an agent with the given state directly on a locality. Its
         // name is managed there and ends with that locality: calls to it go
         // straight there, and fail when it is gone instead of waiting.
-        placed_agent create_on(
-            conversation const& c, model const& m, hpx::id_type const& where)
+        placed_agent create_on(conversation const& c, model const& m,
+            hpx::id_type const& where, hub_options const& options)
         {
-            return {
-                agent(hpx::new_<server::agent>(where, c, m.get_id())), where};
+            return placed(agent(hpx::new_<server::agent>(where, c, m.get_id())),
+                where, options);
         }
 
         // Moves an agent to another locality.
@@ -90,11 +105,11 @@ namespace agents {
         {
             hpx::id_type const where = next_place(options);
             if (is_started(options, p.where) || is_started(options, where))
-                return create_on(c, m, where);
+                return create_on(c, m, where, options);
 
-            return {agent(hpx::components::migrate<server::agent>(
-                        p.a.get_id(), where)),
-                where};
+            return placed(agent(hpx::components::migrate<server::agent>(
+                              p.a.get_id(), where)),
+                where, options);
         }
 
         // Creates an agent that starts with the given state.
@@ -109,14 +124,15 @@ namespace agents {
         {
             hpx::id_type const where = next_place(options);
             if (is_started(options, where))
-                return create_on(c, m, where);
+                return create_on(c, m, where, options);
 
-            placed_agent const here = create_on(c, m, hpx::find_here());
+            placed_agent const here =
+                create_on(c, m, hpx::find_here(), options);
             if (where == hpx::find_here())
                 return here;
-            return {agent(hpx::components::migrate<server::agent>(
-                        here.a.get_id(), where)),
-                where};
+            return placed(agent(hpx::components::migrate<server::agent>(
+                              here.a.get_id(), where)),
+                where, options);
         }
 
         // Parks an agent: HPX serializes it and keeps the bytes in the storage.
@@ -135,7 +151,7 @@ namespace agents {
             hpx::components::component_storage const& storage)
         {
             hpx::id_type const id = is_started(options, p.where) ?
-                create_on(c, m, hpx::find_here()).a.get_id() :
+                create_on(c, m, hpx::find_here(), options).a.get_id() :
                 p.a.get_id();
             hpx::components::migrate_to_storage<server::agent>(
                 id, storage.get_id())
@@ -153,17 +169,17 @@ namespace agents {
             hpx::id_type const where = next_place(options);
             if (!is_started(options, where))
             {
-                return {
+                return placed(
                     agent(hpx::components::migrate_from_storage<server::agent>(
                         id, where)),
-                    where};
+                    where, options);
             }
 
             // The agent here is deleted when this function returns.
             hpx::components::migrate_from_storage<server::agent>(
                 id, hpx::find_here())
                 .get();
-            return create_on(c, m, where);
+            return create_on(c, m, where, options);
         }
 
         // One step of the agent. If its locality is gone before the step has
@@ -190,24 +206,79 @@ namespace agents {
             return hpx::get<0>(result.futures).get();
         }
 
+        // What all agents share while they run
+        struct shared_state
+        {
+            // the steps of all agents so far, for kill_every and leave_every
+            std::atomic<std::size_t> steps{0};
+
+            // Work that goes on next to the agents: localities that leave,
+            // and new ones that take the place of those that are gone. The
+            // hub waits for it before it ends.
+            hpx::mutex mtx;
+            std::vector<hpx::future<void>> background;
+
+            void run_in_background(hpx::future<void> f)
+            {
+                std::lock_guard<hpx::mutex> l(mtx);
+                background.push_back(std::move(f));
+            }
+        };
+
+        // Starts a new locality once the given one is gone, if the options
+        // ask for it
+        hpx::future<void> replace_when_gone(
+            hpx::future<void> gone, hub_options const& options)
+        {
+            if (!options.replace_gone)
+                return gone;
+            return gone.then([started = options.started](auto&& f) {
+                f.get();
+                started->start();
+            });
+        }
+
         // Kills one of the started localities that are still there, for
         // tests. Its agents have to go on elsewhere.
-        void kill_one(hub_options const& options)
+        void kill_one(hub_options const& options, shared_state& shared)
+        {
+            if (options.started == nullptr)
+                return;
+            // A killed locality counts as alive until supervision notices
+            // that it is gone. Kill each one only once.
+            for (hpx::id_type const& l : options.started->alive())
+            {
+                if (!options.started->kill(l))
+                    continue;
+
+                shared.run_in_background(replace_when_gone(
+                    options.started->when_gone(l).then(
+                        hpx::launch::sync, [](auto&& f) { f.get(); }),
+                    options));
+                return;
+            }
+        }
+
+        // Lets one of the started localities that are still there leave on
+        // purpose. Its agents move away before it leaves, see answer_question.
+        // That takes a while, so it doesn't wait for it.
+        void leave_one(hub_options const& options, shared_state& shared)
         {
             if (options.started == nullptr)
                 return;
             auto const alive = options.started->alive();
-            if (!alive.empty())
-                options.started->kill(alive.front());
+            if (alive.empty())
+                return;
+
+            shared.run_in_background(replace_when_gone(
+                options.started->leave(alive.front()), options));
         }
 
         // The life of an agent, from the question to the answer. One HPX thread
         // runs this for each agent, and is suspended most of the time.
-        //
-        // \param steps  the steps of all agents so far, for kill_every
         outcome answer_question(std::string const& question, model const& m,
             hpx::components::component_storage const& storage,
-            hub_options const& options, std::atomic<std::size_t>& steps)
+            hub_options const& options, shared_state& shared)
         {
             outcome o;
             conversation& c = o.history;    // the latest state of the agent
@@ -216,6 +287,9 @@ namespace agents {
             // empty while there is no agent: at the start, and after one was
             // lost
             std::optional<placed_agent> p;
+
+            // whether the hub gave up the agent itself, for tests
+            bool lost_on_purpose = false;
 
             // The limit is for real models, which can go round in circles.
             while (!c.is_done() && c.steps.size() != options.max_steps)
@@ -228,15 +302,34 @@ namespace agents {
                     if (!p)
                         p = create(c, m, options);
 
+                    // A locality that is about to leave waits until its
+                    // agents have gone. They are parked here, with all their
+                    // state, and come back on another locality.
+                    if (options.started != nullptr &&
+                        options.started->leaving(p->where))
+                    {
+                        hpx::id_type const id =
+                            park(*p, c, m, options, storage);
+                        p.reset();    // gives up its place there
+                        p = unpark(id, c, m, options);
+                        ++o.cleared;
+                    }
+
                     c = do_step(*p, options);
                     if (c.is_done())
                         break;
 
                     // The rest of this block only happens if it is asked for.
+                    std::size_t const all = ++shared.steps;
                     if (options.kill_every != 0 &&
-                        ++steps % options.kill_every == 0)
+                        all % options.kill_every == 0)
                     {
-                        kill_one(options);
+                        kill_one(options, shared);
+                    }
+                    if (options.leave_every != 0 &&
+                        all % options.leave_every == 0)
+                    {
+                        leave_one(options, shared);
                     }
 
                     std::size_t const n = c.steps.size();
@@ -244,6 +337,7 @@ namespace agents {
                     {
                         // Stands in for a locality that has ended. Only the
                         // hub gives up the agent, it isn't really gone.
+                        lost_on_purpose = true;
                         HPX_THROW_EXCEPTION(hpx::error::network_error,
                             "answer_question", "the agent is lost");
                     }
@@ -274,12 +368,15 @@ namespace agents {
                         ++o.restored;
                         p.reset();
                     }
-                    else
+
+                    // The locality of the agent may have ended just now, and
+                    // stays in the list until supervision notices it. The
+                    // next agent may be placed there again, so don't try too
+                    // often.
+                    if (!std::exchange(lost_on_purpose, false))
                     {
-                        // Creating has failed. Until supervision has taken the
-                        // locality out of the list, it may be chosen again.
                         hpx::this_thread::sleep_for(
-                            std::chrono::milliseconds(10));
+                            std::chrono::milliseconds(100));
                     }
                 }
             }
@@ -296,8 +393,7 @@ namespace agents {
         // where parked agents are kept
         hpx::components::component_storage const storage(hpx::find_here());
 
-        // the steps of all agents, for kill_every
-        std::atomic<std::size_t> steps{0};
+        shared_state shared;
 
         // limits how many agents exist at the same time
         hpx::counting_semaphore_var<> places(
@@ -313,7 +409,7 @@ namespace agents {
                 auto const release =
                     hpx::experimental::scope_exit([&]() { places.release(); });
                 outcomes[i] =
-                    answer_question(questions[i], m, storage, options, steps);
+                    answer_question(questions[i], m, storage, options, shared);
             }));
         }
 
@@ -321,6 +417,13 @@ namespace agents {
         // the local variables of this function.
         hpx::wait_all(done);
         for (auto& f : done)
+            f.get();
+
+        // The agents are done, so localities that leave have no agents left
+        // and can go. Errors, for instance a new locality that doesn't start,
+        // end the program.
+        hpx::wait_all(shared.background);
+        for (auto& f : shared.background)
             f.get();
         return outcomes;
     }

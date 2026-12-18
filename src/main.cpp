@@ -93,6 +93,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
     options.park_every = vm["park-every"].as<std::size_t>();
     options.lose_every = vm["lose-every"].as<std::size_t>();
     options.kill_every = vm["kill-every"].as<std::size_t>();
+    options.leave_every = vm["leave-every"].as<std::size_t>();
+    options.replace_gone = vm["replace-gone"].as<bool>();
 
     // The localities the host starts itself, before the agents begin. They
     // run this program as well.
@@ -145,7 +147,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
     double const seconds = timer.elapsed();
 
     // Print the questions with the answers, and count.
-    std::size_t right = 0, moved = 0, parked = 0, restored = 0;
+    std::size_t right = 0, moved = 0, parked = 0, restored = 0, cleared = 0;
     std::map<std::string, std::size_t> reasons;    // for lost agents
     std::map<std::uint32_t, std::size_t> steps;    // on each locality
     for (std::size_t i = 0; i != tasks.size(); ++i)
@@ -167,6 +169,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
         moved += outcomes[i].moved;
         parked += outcomes[i].parked;
         restored += outcomes[i].restored;
+        cleared += outcomes[i].cleared;
         for (std::string const& reason : outcomes[i].reasons)
             ++reasons[reason];
         for (agents::step const& s : c.steps)
@@ -174,8 +177,9 @@ int hpx_main(hpx::program_options::variables_map& vm)
     }
 
     std::printf("%zu of %zu right, %zu requests to the model, %zu moves, %zu "
-                "parked, %zu restored, %.3f s\nsteps on each locality:",
-        right, tasks.size(), m.get_requests(), moved, parked, restored,
+                "parked, %zu restored, %zu cleared, %.3f s\nsteps on each "
+                "locality:",
+        right, tasks.size(), m.get_requests(), moved, parked, restored, cleared,
         seconds);
     for (auto const& [locality, n] : steps)
         std::printf(" %u: %zu", locality, n);
@@ -243,7 +247,13 @@ int main(int argc, char* argv[])
          "started locality for gone; 0: HPX's default, 60 s")
         ("kill-every", value<std::size_t>()->default_value(0),
          "a started locality is killed after so many steps of all agents "
-         "together, to test that its agents continue elsewhere");
+         "together, to test that its agents continue elsewhere")
+        ("leave-every", value<std::size_t>()->default_value(0),
+         "a started locality leaves after so many steps of all agents "
+         "together; its agents move away before")
+        ("replace-gone",
+         value<bool>()->default_value(false)->implicit_value(true),
+         "start a new locality for each started one that is gone");
     // clang-format on
 
     hpx::init_params params;

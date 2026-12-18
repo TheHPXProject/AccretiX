@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -97,6 +98,80 @@ namespace agents {
 
     namespace {
 
+        // The agents on a started locality, and whether it is about to leave.
+        // Guarded by the mutex of localities::data.
+        struct occupancy
+        {
+            std::size_t agents = 0;
+            bool leaving = false;
+
+            // set once the locality is leaving and has no agent any more
+            hpx::promise<void> empty;
+            hpx::shared_future<void> when_empty = empty.get_future();
+            bool empty_set = false;
+
+            void set_empty_if_done()
+            {
+                if (leaving && agents == 0 && !empty_set)
+                {
+                    empty_set = true;
+                    empty.set_value();
+                }
+            }
+        };
+
+        // Becomes ready when a started locality is gone. Set by supervision
+        // for a locality that was lost, and by localities::leave for one
+        // that has left, whichever comes first.
+        struct gone_state
+        {
+            hpx::promise<hpx::id_type> promise;
+            hpx::shared_future<hpx::id_type> future = promise.get_future();
+            std::atomic<bool> set{false};
+
+            // Set once nothing of the locality is left in AGAS. A locality
+            // that is started while one that is gone is still listed there
+            // tries to reach it, and waits until its own timeout.
+            hpx::promise<void> cleaned_promise;
+            hpx::shared_future<void> cleaned = cleaned_promise.get_future();
+
+            // whether the hub has killed it, for tests
+            std::atomic<bool> killed{false};
+
+            // Returns false if it was set already
+            bool set_gone(hpx::id_type const& id)
+            {
+                if (set.exchange(true))
+                    return false;
+                promise.set_value(id);
+                return true;
+            }
+
+            // Removes what is left of a locality that is gone from AGAS: its
+            // entry, and the name of its supervision registry. A locality that
+            // has left has removed both itself already.
+            void clean_up(hpx::id_type const& id)
+            {
+                std::vector<hpx::id_type> const listed =
+                    hpx::find_all_localities();
+                if (std::ranges::find(listed, id) != listed.end())
+                {
+                    hpx::error_code ec(hpx::throwmode::lightweight);
+                    hpx::force_disconnect(id, ec);
+                }
+
+                hpx::error_code ec(hpx::throwmode::lightweight);
+                hpx::agas::unregister_name(hpx::launch::sync,
+                    "/" +
+                        std::to_string(
+                            hpx::naming::get_locality_id_from_id(id)) +
+                        "/supervision_dispatch/registry",
+                    ec);
+
+                cleaned_promise.set_value();
+            }
+        };
+
         // A locality that the hub has started
         struct started_locality
         {
@@ -107,8 +182,27 @@ namespace agents {
             process::child child;
 
             // ready when the locality is gone
-            hpx::shared_future<hpx::id_type> gone;
+            std::shared_ptr<gone_state> on_gone;
+            hpx::shared_future<hpx::id_type> gone = on_gone->future;
+
+            // shared by the copies of this entry
+            std::shared_ptr<occupancy> occupied = std::make_shared<occupancy>();
         };
+
+        // Waits until the process of a locality has ended, and ends it if it
+        // takes longer than the given time. A locality that leaves can hang
+        // while it ends: HPX may crash then, and its handler of the crash
+        // waits for good.
+        void wait_for_end(process::child& child, std::chrono::seconds timeout)
+        {
+            // the futures hold an error if the process is already gone
+            hpx::future<int> exited = child.wait_for_exit();
+            if (exited.wait_for(timeout) != hpx::future_status::ready)
+            {
+                child.terminate().wait();
+                exited.wait();
+            }
+        }
     }    // namespace
 
     struct localities::data
@@ -128,10 +222,9 @@ namespace agents {
         hpx::mutex start_mtx;
         std::size_t next_host = 0;
 
-        // the started localities, and those of them that are gone
+        // the started localities
         mutable hpx::mutex mtx;
         std::vector<started_locality> started;
-        std::size_t gone = 0;
     };
 
     localities::localities(locality_options options)
@@ -166,31 +259,34 @@ namespace agents {
         }
 
         // The runtime of locality 0 can only end once the others have
-        // disconnected, so wait for their processes.
+        // disconnected, so wait for their processes. One that supervision
+        // took for gone may still run, for instance if it didn't answer in
+        // time: it isn't asked to leave, so end it.
         for (started_locality& s : started)
         {
-            // the future holds an error if the process is already gone
-            s.child.wait_for_exit().wait();
+            if (s.gone.is_ready())
+                s.child.terminate().wait();
+            wait_for_end(s.child, d->options.leave_timeout);
         }
 
         // A locality that left has removed itself from AGAS. One that is
         // still listed there ended otherwise: it was killed, and supervision
         // hasn't noticed it yet. Without removing it, locality 0 would try to
         // reach it when it ends, and fail.
-        std::vector<hpx::id_type> const listed = hpx::find_all_localities();
         for (started_locality const& s : started)
         {
-            if (std::find(listed.begin(), listed.end(), s.id) != listed.end())
-            {
-                hpx::error_code ec(hpx::throwmode::lightweight);
-                hpx::force_disconnect(s.id, ec);
-            }
+            if (s.on_gone->set_gone(s.id))
+                s.on_gone->clean_up(s.id);
         }
+
+        // Supervision ends here, so wait for the clean-ups it has started
+        for (started_locality const& s : started)
+            s.on_gone->cleaned.wait();
 
         hpx::supervision::finalize();
     }
 
-    hpx::id_type localities::start()
+    hpx::id_type localities::start() const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
@@ -198,6 +294,31 @@ namespace agents {
 
         std::lock_guard<hpx::mutex> l(d->start_mtx);
         locality_options const& options = d->options;
+        auto const deadline =
+            std::chrono::steady_clock::now() + options.start_timeout;
+
+        // A new locality joins the supervision of all others it finds, and
+        // waits for those that are gone but still listed until its own
+        // timeout. So first wait until those that are gone, or were killed
+        // and will be gone soon, are cleaned up.
+        std::vector<hpx::shared_future<void>> pending;
+        {
+            std::lock_guard<hpx::mutex> l2(d->mtx);
+            for (started_locality const& s : d->started)
+            {
+                if (s.gone.is_ready() || s.on_gone->killed)
+                    pending.push_back(s.on_gone->cleaned);
+            }
+        }
+        if (hpx::wait_all_for(hpx::chrono::steady_duration(
+                                  deadline - std::chrono::steady_clock::now()),
+                pending) != hpx::future_status::ready)
+        {
+            HPX_THROW_EXCEPTION(hpx::error::network_error,
+                "agents::localities::start",
+                "localities that are gone weren't cleaned up within {} s",
+                options.start_timeout.count());
+        }
 
         // The new locality is the one that isn't there yet
         std::vector<hpx::id_type> const before = hpx::find_remote_localities();
@@ -224,8 +345,6 @@ namespace agents {
                 process::on_host(host), options.program, arguments);
         });
 
-        auto const deadline =
-            std::chrono::steady_clock::now() + options.start_timeout;
         if (launched.wait_until(deadline) != hpx::future_status::ready)
         {
             HPX_THROW_EXCEPTION(hpx::error::network_error,
@@ -254,33 +373,37 @@ namespace agents {
         }
 
         // Join it. HPX's supervision looks for other localities only when it
-        // starts, so each new one has to be joined here. discover_and_join
-        // waits, within the time left, until the new locality has started
-        // its supervision as well (run_started_locality): it looks up the
-        // name of the other's registry, which waits until that name exists.
-        auto const left = deadline - std::chrono::steady_clock::now();
-        auto const peers = hpx::supervision::discover_and_join(d->registry,
-            hpx::chrono::steady_duration(
-                left > std::chrono::steady_clock::duration::zero() ?
-                    left :
-                    std::chrono::steady_clock::duration::zero()));
-        auto const it = std::ranges::find_if(
-            peers, [&](auto const& p) { return p.locality == id; });
-        if (it == peers.end())
+        // starts, so each new one has to be joined here. Only the new one:
+        // discover_and_join would look for all localities, and wait for
+        // the registry of one that is just leaving until its timeout.
+        //
+        // The new locality registers the name of its registry once it has
+        // started its supervision (run_started_locality). Wait for the name
+        // first, then join.
+        hpx::future<hpx::id_type> named = hpx::agas::on_symbol_namespace_event(
+            "/" + std::to_string(hpx::naming::get_locality_id_from_id(id)) +
+                "/supervision_dispatch/registry",
+            true);
+        hpx::future<hpx::supervision::joined_peer> joined;
+        if (named.wait_until(deadline) == hpx::future_status::ready &&
+            !named.has_exception())
+        {
+            joined = d->registry.join(id);
+        }
+        if (!joined.valid() ||
+            joined.wait_until(deadline) != hpx::future_status::ready ||
+            joined.has_exception())
         {
             HPX_THROW_EXCEPTION(hpx::error::network_error,
                 "agents::localities::start",
                 "the new locality {} hasn't joined within {} s", id,
                 options.start_timeout.count());
         }
-        hpx::supervision::discovered_peer const peer = *it;
+        std::uint64_t const join_epoch = joined.get().join_epoch;
 
         // Supervision mirrors the state of the joined locality here. Once
         // it has ended, or doesn't answer any more, the promise is set.
-        auto gone = std::make_shared<hpx::promise<hpx::id_type>>();
-        hpx::shared_future<hpx::id_type> when_gone = gone->get_future();
-        auto const set_gone = std::make_shared<std::atomic<bool>>(false);
-        std::weak_ptr<data> const weak = d;
+        auto const gone = std::make_shared<gone_state>();
         hpx::supervision::register_observer(
             id,
             [=](hpx::supervision::lifecycle_event_notification const& n) {
@@ -289,37 +412,21 @@ namespace agents {
                 {
                     return true;    // keep watching
                 }
-                if (!set_gone->exchange(true))
+                if (gone->set_gone(id))
                 {
-                    // only a weak reference: the callback must not keep
-                    // the state alive after the hub has ended
-                    if (auto const state = weak.lock())
-                    {
-                        std::lock_guard<hpx::mutex> l(state->mtx);
-                        ++state->gone;
-                    }
-                    gone->set_value(id);
-
-                    // A locality that has left disconnects itself. One that
-                    // was killed has to be removed from AGAS and from the
-                    // connections, or locality 0 waits for it when it ends.
-                    // That takes a while, and the callback must not block.
-                    if (n.event != hpx::supervision::event::completed)
-                    {
-                        hpx::post([id]() {
-                            hpx::error_code ec(hpx::throwmode::lightweight);
-                            hpx::force_disconnect(id, ec);
-                        });
-                    }
+                    // A locality that was lost has to be removed from AGAS and
+                    // from the connections, or locality 0 tries to reach it
+                    // when it ends, and new localities when they start. That
+                    // takes a while, and the callback must not block.
+                    hpx::post([id, gone]() { gone->clean_up(id); });
                 }
                 return false;    // nothing more to watch
             },
-            peer.join_epoch);
+            join_epoch);
 
         {
             std::lock_guard<hpx::mutex> l(d->mtx);
-            d->started.push_back(
-                started_locality{id, std::move(child), when_gone});
+            d->started.push_back(started_locality{id, std::move(child), gone});
         }
         return id;
     }
@@ -334,7 +441,7 @@ namespace agents {
         std::vector<hpx::id_type> result;
         for (started_locality const& s : d->started)
         {
-            if (!s.gone.is_ready())
+            if (!s.gone.is_ready() && !s.occupied->leaving)
                 result.push_back(s.id);
         }
         return result;
@@ -357,7 +464,8 @@ namespace agents {
         auto const d = data_;
 
         std::lock_guard<hpx::mutex> l(d->mtx);
-        return d->gone;
+        return static_cast<std::size_t>(std::ranges::count_if(d->started,
+            [](started_locality const& s) { return s.gone.is_ready(); }));
     }
 
     hpx::shared_future<hpx::id_type> localities::when_gone(
@@ -379,19 +487,123 @@ namespace agents {
         return hpx::shared_future<hpx::id_type>();
     }
 
-    void localities::kill(hpx::id_type const& locality) const
+    std::shared_ptr<void> localities::occupy(hpx::id_type const& locality) const
     {
+        // A copy of the shared state: it stays valid while this function
+        // runs, even if this object is destroyed in the meantime.
+        auto const d = data_;
+
+        std::lock_guard<hpx::mutex> l(d->mtx);
+        for (started_locality const& s : d->started)
+        {
+            if (s.id != locality)
+                continue;
+
+            ++s.occupied->agents;
+
+            // The token only counts, it points to nothing. Its deleter keeps
+            // the entry alive, and may run after this object has ended.
+            std::weak_ptr<data> const weak = d;
+            return std::shared_ptr<void>(static_cast<void*>(nullptr),
+                [weak, occupied = s.occupied](void*) {
+                    auto const state = weak.lock();
+                    if (!state)
+                        return;
+                    std::lock_guard<hpx::mutex> l(state->mtx);
+                    --occupied->agents;
+                    occupied->set_empty_if_done();
+                });
+        }
+        return nullptr;    // not one of those started here
+    }
+
+    bool localities::leaving(hpx::id_type const& locality) const
+    {
+        // A copy of the shared state: it stays valid while this function
+        // runs, even if this object is destroyed in the meantime.
+        auto const d = data_;
+
+        std::lock_guard<hpx::mutex> l(d->mtx);
+        for (started_locality const& s : d->started)
+        {
+            if (s.id == locality)
+                return s.occupied->leaving;
+        }
+        return false;
+    }
+
+    hpx::future<void> localities::leave(hpx::id_type const& locality) const
+    {
+        // A copy of the shared state: it stays valid while this function
+        // runs, even if this object is destroyed in the meantime.
+        auto const d = data_;
+
+        std::optional<started_locality> found;
+        {
+            std::lock_guard<hpx::mutex> l(d->mtx);
+            auto const it = std::ranges::find_if(d->started,
+                [&](started_locality const& e) { return e.id == locality; });
+            if (it == d->started.end() || it->occupied->leaving)
+                return hpx::make_ready_future();
+
+            // From now on, alive() leaves it out, so no agent goes there
+            // any more.
+            it->occupied->leaving = true;
+            it->occupied->set_empty_if_done();
+            found = *it;
+        }
+
+        return hpx::async([s = *std::move(found),
+                              timeout = d->options.leave_timeout]() mutable {
+            // Wait until the agents there have moved away. If the locality
+            // is gone meanwhile, there is nothing left to do.
+            hpx::when_any(s.occupied->when_empty, s.gone).get();
+            if (s.gone.is_ready())
+                return;
+
+            // It leaves on its own: it tells supervision that it has ended,
+            // and disconnects. Supervision doesn't pass that on, so wait
+            // until its process has ended instead.
+            hpx::error_code ec(hpx::throwmode::lightweight);
+            hpx::async<agents_request_leave_action>(s.id).get(ec);
+            wait_for_end(s.child, timeout);
+
+            // In case it couldn't disconnect: remove what is left of it
+            if (s.on_gone->set_gone(s.id))
+                s.on_gone->clean_up(s.id);
+        });
+    }
+
+    bool localities::kill(hpx::id_type const& locality) const
+    {
+        // A copy of the shared state: it stays valid while this function
+        // runs, even if this object is destroyed in the meantime.
+        auto const d = data_;
+        {
+            std::lock_guard<hpx::mutex> l(d->mtx);
+            auto const it = std::ranges::find_if(d->started,
+                [&](started_locality const& e) { return e.id == locality; });
+            if (it == d->started.end() || it->on_gone->killed.exchange(true))
+                return false;
+        }
+
         // There is no answer, so nothing to wait for
         hpx::post<agents_crash_action>(locality);
+        return true;
     }
 
     int run_started_locality(std::chrono::milliseconds detect)
     {
-        // Start the supervision here. It finds the hub, which joins this
-        // locality in turn (see localities::start).
+        // Start the supervision here. The hub joins this locality once it
+        // has started (see localities::start).
+        //
+        // It doesn't look for the other localities: this locality watches
+        // only the hub, below. Looking for them would wait for the registry
+        // of one that is just leaving until the timeout, and supervision on
+        // the hub would take this one for gone meanwhile.
         detail::set_detection_time(detect);
-        hpx::supervision::registry const registry =
-            hpx::supervision::init(hpx::launch::sync);
+        hpx::supervision::registry const registry = hpx::supervision::init(
+            hpx::launch::sync, std::chrono::milliseconds(100));
         std::uint64_t const epoch =
             hpx::supervision::query_state(hpx::launch::sync, registry).epoch;
         hpx::supervision::publish_event(hpx::launch::sync, registry,

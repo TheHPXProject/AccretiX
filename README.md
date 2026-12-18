@@ -16,7 +16,7 @@ The task is small, but complete: running a tool, judging its result and trying a
 |---|---|---|
 | 1 | hub, agents, tools, and a scripted replacement for the model, on one machine | works |
 | 2 | the HPX engine of llama.cpp with a small model, as a component | works: Qwen3-4B answers 30 of 30 right, Qwen3-1.7B 22 |
-| 3 | localities on the card that start, join, leave and are killed | in progress: starting localities and killing them works |
+| 3 | localities on the card that start, join, leave and are killed | in progress: works on one machine, not yet on the card |
 | 4 | a backend of llama.cpp for the Tensix cores | planned |
 
 ## How it works
@@ -76,7 +76,7 @@ The engine therefore gives llama.cpp's compute threads a CPU mask of their own: 
 | `src/model/language_model.cpp` | a language model in the HPX engine of llama.cpp: the conversation as a chat with the tools, and the reply as a call of a tool |
 | `src/agents/agent.cpp` | an agent: a component that can migrate. One step asks the model, runs the tool, and remembers where it ran |
 | `src/agents/hub.cpp` | creates the agents, places them on the other localities, and can move, park or lose them for tests |
-| `src/agents/localities.cpp` | starts localities while the program runs, adds them to HPX's supervision, notices when they are gone, and can kill them for tests |
+| `src/agents/localities.cpp` | starts localities while the program runs, adds them to HPX's supervision, notices when they are gone, lets them leave, and can kill them for tests |
 | `src/main.cpp` | reads the questions, prints the answers, and returns 0 only if all are right |
 | `questions/heat.txt` | 30 questions with their right answers |
 | `tests/CMakeLists.txt` | the runs of the demonstrator as tests |
@@ -110,7 +110,7 @@ One engine decodes the requests of all agents together, `--places` at a time. ll
 
 ### Tests
 
-The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost. Each passes only if all answers are right. `-DACCRETIX_WITH_TESTS=OFF` leaves them out, and `-DACCRETIX_TEST_THREADS=<n>` sets the number of worker threads of each locality (2 by default).
+The tests run the demonstrator with `hpxrun.py` of the HPX it was built with, on 1, 2 and 4 localities, with agents that are moved, parked and lost, and on localities that the program starts itself, which leave, are killed, and are replaced. Each passes only if all answers are right. `-DACCRETIX_WITH_TESTS=OFF` leaves them out, and `-DACCRETIX_TEST_THREADS=<n>` sets the number of worker threads of each locality (2 by default).
 
 The CI (`.github/workflows/build.yml`) builds the demonstrator without and with the language model and runs the tests, in the image `ghcr.io/thehpxproject/llama-hpx-engine` with HPX and the installed engine. The workflow "HPX engine image" of TheHPXProject/llama.cpp builds that image on demand, and every night when HPX or llama.cpp has changed.
 
@@ -153,8 +153,10 @@ hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localit
 | `--start-timeout` | 60 | seconds a locality may take to connect and join |
 | `--detect-ms` | 0 | how long supervision waits for an answer before it takes a locality for gone; 0: HPX's default, 60 s |
 | `--kill-every` | 0 | kill a started locality after this many steps of all agents together |
+| `--leave-every` | 0 | let a started locality leave after this many steps of all agents together |
+| `--replace-gone` | off | start a new locality for each started one that is gone |
 
-An agent on a started locality is created there, and moves to or from it by being created anew from its last step, not by migration: migration involves up to four localities, and doesn't recover if one of them is lost in between. A started locality ends by itself if the program doesn't answer any more. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
+An agent on a started locality is created there, and moves to or from it by being created anew from its last step, not by migration: migration involves up to four localities, and doesn't recover if one of them is lost in between. A locality that leaves takes no new agents. Its agents are parked in a component storage on the host after their current step, and come back on another locality; once none is left, the locality is asked to leave. A started locality ends by itself if the program doesn't answer any more. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
 
 In Debug builds with one locality, add `--hpx:expect-connecting-localities` if agents are moved or parked: HPX asserts that networking is on when a migrated object is called.
 

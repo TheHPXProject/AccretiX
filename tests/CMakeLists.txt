@@ -45,3 +45,36 @@ add_demo_test(park_one_locality 1 --park-every=1)
 add_demo_test(park 4 --park-every=1)
 add_demo_test(lose 4 --lose-every=2)
 add_demo_test(all 4 --park-every=2 --move-every=3 --lose-every=5 --agents=30)
+
+# Localities that the program starts itself while it runs, and that leave or are
+# killed. The program runs on one locality, which accepts the others.
+# Supervision takes a locality for gone after 2 s without an answer, instead of
+# HPX's 60 s.
+set(started_localities --hpx:expect-connecting-localities --start-localities=3
+                       --detect-ms=2000
+)
+
+add_demo_test(started 1 ${started_localities})
+add_demo_test(
+  started_move_park_lose 1 ${started_localities} --move-every=2 --park-every=3
+  --lose-every=5
+)
+add_demo_test(kill 1 ${started_localities} --kill-every=10)
+add_demo_test(leave 1 ${started_localities} --leave-every=10)
+add_demo_test(
+  leave_replace 1 ${started_localities} --leave-every=10 --replace-gone
+)
+add_demo_test(
+  kill_replace 1 ${started_localities} --kill-every=15 --replace-gone
+)
+add_demo_test(
+  come_and_go
+  1
+  ${started_localities}
+  --leave-every=10
+  --kill-every=7
+  --replace-gone
+  --move-every=2
+  --park-every=3
+  --lose-every=5
+)

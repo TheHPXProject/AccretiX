@@ -43,6 +43,10 @@ namespace agents {
         // HPX's launch_connecting_locality has no limit of its own.
         std::chrono::seconds start_timeout{60};
 
+        // how long a locality may take to end once it was asked to leave.
+        // After that, its process is ended.
+        std::chrono::seconds leave_timeout{10};
+
         // How long supervision waits for an answer of a locality before it
         // takes it for gone. Zero: HPX's default of 60 s. The started
         // localities need the same value, see run_started_locality().
@@ -70,9 +74,10 @@ namespace agents {
         //
         // Throws if that takes longer than the start_timeout of the options.
         // A locality that connects after that isn't used.
-        hpx::id_type start();
+        hpx::id_type start() const;
 
-        // The localities that were started and are still there
+        // The localities that were started and are still there, and are not
+        // about to leave
         std::vector<hpx::id_type> alive() const;
 
         // How many were started so far, and how many of them are gone
@@ -85,10 +90,26 @@ namespace agents {
         hpx::shared_future<hpx::id_type> when_gone(
             hpx::id_type const& locality) const;
 
+        // Counts an agent on a locality, as long as the returned token exists.
+        // A locality leaves only once no token for it exists any more. Returns
+        // nothing for a locality that wasn't started here.
+        std::shared_ptr<void> occupy(hpx::id_type const& locality) const;
+
+        // Whether a locality is about to leave: its agents have to move away
+        bool leaving(hpx::id_type const& locality) const;
+
+        // Lets a started locality leave on purpose. From now on, no agent is
+        // placed there. Once no agent is there any more (see occupy), the
+        // locality is asked to leave. The returned future becomes ready when
+        // it is gone.
+        hpx::future<void> leave(hpx::id_type const& locality) const;
+
         // Kills a started locality, for tests: it ends at once, without
         // telling anybody, as if it had crashed. Supervision notices it
         // after the time set by the detect option.
-        void kill(hpx::id_type const& locality) const;
+        //
+        // Returns false if it wasn't started here, or was killed already.
+        bool kill(hpx::id_type const& locality) const;
 
     private:
         struct data;    // the state, shared with the callbacks
