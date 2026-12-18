@@ -1,0 +1,66 @@
+# Copyright (c) 2026 TheHPXProject
+#
+# SPDX-License-Identifier: BSL-1.0
+# Distributed under the Boost Software License, Version 1.0. (See accompanying
+# file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+# Builds the demonstrator and runs its tests, in the image with HPX and the HPX
+# engine of llama.cpp that the workflow "HPX engine image" of
+# TheHPXProject/llama.cpp (branch hpx-engine) builds. Built twice: without and
+# with the language model; the tests run the build without it, they need no
+# model file.
+
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    # the package is private to the organization: this repository needs read
+    # access to it in its settings (Manage Actions access)
+    container:
+      image: ghcr.io/thehpxproject/llama-hpx-engine:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+    - uses: actions/checkout@v7
+
+    # HPX and the engine are found through CMAKE_PREFIX_PATH of the image
+    - name: Configure
+      shell: bash
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build
+      shell: bash
+      run: |
+        cmake --build build -j 4
+
+    # the tests run one at a time, the localities of each use fixed TCP ports
+    - name: Test
+      shell: bash
+      run: |
+        ctest --test-dir build --output-on-failure
+
+    # the language model through the engine installed in the image
+    - name: Configure with the language model
+      shell: bash
+      run: |
+        cmake -S . -B build-llama -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DHPX_DEMO_WITH_LLAMA=ON -DHPX_DEMO_WITH_TESTS=OFF
+
+    - name: Build with the language model
+      shell: bash
+      run: |
+        cmake --build build-llama -j 4
