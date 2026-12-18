@@ -1,0 +1,6 @@
+SPDXVersion: SPDX-2.1
+DataLicense: CC0-1.0
+PackageName: HPX demonstrator for Blackhole cards
+PackageOriginator: The HPX Project (https://hpx.dev/)
+PackageHomePage: https://github.com/TheHPXProject/hpx-blackhole-demo
+PackageLicenseDeclared: BSL-1.0

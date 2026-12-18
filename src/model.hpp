@@ -1,0 +1,95 @@
+//  Copyright (c) 2026 TheHPXProject
+//
+//  SPDX-License-Identifier: BSL-1.0
+//  Distributed under the Boost Software License, Version 1.0. (See accompanying
+//  file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+// The model that all agents share. It is a component on one locality, and agents
+// ask it from anywhere. As it stays where it is, requests take the direct way,
+// other than messages to agents (see hub.cpp).
+//
+// This model follows a script. It stands in for a language model, so that
+// everything else can be tested with the same result each time. A real one has
+// to offer the same interface.
+
+#pragma once
+
+#include <hpx/hpx.hpp>
+
+#include "conversation.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+
+namespace agents {
+
+    // What a model does: look at the conversation, and choose the next call of
+    // a tool. The script knows no more than a real model does: the text of the
+    // question, and the earlier steps with their results.
+    tool_call choose_next_call(conversation const& c);
+
+    namespace server {
+
+        struct model : hpx::components::component_base<model>
+        {
+            model() = default;
+
+            // \param places    the number of requests it works on at the same
+            //                  time, the others wait
+            // \param think_us  how long it thinks about each one, in
+            //                  microseconds
+            model(std::size_t places, std::int64_t think_us);
+
+            // Chooses the next step for an agent. Waits for a free place first,
+            // like a request to a real model. The waiting thread is suspended
+            // and uses no core.
+            tool_call ask(conversation const& c);
+
+            // how many requests it has answered so far
+            std::size_t get_requests() const;
+
+            HPX_DEFINE_COMPONENT_ACTION(model, ask)
+            HPX_DEFINE_COMPONENT_ACTION(model, get_requests)
+
+        private:
+            hpx::counting_semaphore_var<> places_{1};
+            std::chrono::microseconds think_time_{0};
+            std::atomic<std::size_t> requests_{0};
+        };
+    }    // namespace server
+
+    // The client: refers to a model on any locality, and can be copied freely
+    class model : public hpx::components::client_base<model, server::model>
+    {
+        using base_type = hpx::components::client_base<model, server::model>;
+
+    public:
+        model() = default;
+        model(hpx::future<hpx::id_type>&& id)
+          : base_type(std::move(id))
+        {
+        }
+        explicit model(hpx::id_type const& id)
+          : base_type(id)
+        {
+        }
+
+        hpx::future<tool_call> ask(conversation const& c) const
+        {
+            return hpx::async<server::model::ask_action>(this->get_id(), c);
+        }
+        std::size_t get_requests() const
+        {
+            return hpx::async<server::model::get_requests_action>(
+                this->get_id())
+                .get();
+        }
+    };
+}    // namespace agents
+
+HPX_REGISTER_ACTION_DECLARATION(
+    agents::server::model::ask_action, agents_model_ask_action)
+HPX_REGISTER_ACTION_DECLARATION(agents::server::model::get_requests_action,
+    agents_model_get_requests_action)

@@ -1,0 +1,31 @@
+# question | right answer | accepted error
+The left end has 50 degrees, the right end 0, and the rest starts at 0. What is the temperature of point 10 after 200 steps? | 15.7614 | 0.01
+The left end has 70 degrees, the right end 30, and the rest starts at 0. What is the temperature of point 17 after 650 steps? | 35.4789 | 0.01
+The left end has 100 degrees, the right end 10, and the rest starts at 0. What is the temperature of point 5 after 800 steps? | 77.1464 | 0.01
+The left end has 40 degrees, the right end 30, and the rest starts at 0. What is the temperature of point 15 after 1000 steps? | 32.4346 | 0.01
+The left end has 100 degrees, the right end 0, and the rest starts at 0. What is the temperature of point 16 after 450 steps? | 17.6807 | 0.01
+The left end has 90 degrees, the right end 10, and the rest starts at 0. What is the temperature of point 5 after 550 steps? | 68.495 | 0.01
+The left end has 40 degrees, the right end 0, and the rest starts at 0. What is the temperature of point 2 after 900 steps? | 35.9697 | 0.01
+The left end has 40 degrees, the right end 30, and the rest starts at 0. What is the temperature of point 8 after 700 steps? | 35.4388 | 0.01
+The left end has 90 degrees, the right end 0, and the rest starts at 0. What is the temperature of point 18 after 400 steps? | 7.5062 | 0.01
+The left end has 100 degrees, the right end 30, and the rest starts at 0. What is the temperature of point 17 after 900 steps? | 40.3553 | 0.01
+The left end has 50 degrees, the right end 20, and the rest starts at 0. After 400 steps, how many degrees warmer is point 3 than point 11? | 14.0072 | 0.01
+The left end has 100 degrees, the right end 30, and the rest starts at 0. After 100 steps, how many degrees warmer is point 4 than point 12? | 41.1726 | 0.01
+The left end has 70 degrees, the right end 0, and the rest starts at 0. After 500 steps, how many degrees warmer is point 3 than point 11? | 29.0826 | 0.01
+The left end has 40 degrees, the right end 20, and the rest starts at 0. After 700 steps, how many degrees warmer is point 7 than point 15? | 7.907 | 0.01
+The left end has 80 degrees, the right end 10, and the rest starts at 0. After 500 steps, how many degrees warmer is point 4 than point 12? | 28.9474 | 0.01
+The left end has 80 degrees, the right end 30, and the rest starts at 0. After 700 steps, how many degrees warmer is point 8 than point 16? | 19.6632 | 0.01
+The left end has 80 degrees, the right end 0, and the rest starts at 0. After 400 steps, how many degrees warmer is point 5 than point 13? | 32.7884 | 0.01
+The left end has 90 degrees, the right end 30, and the rest starts at 0. After 300 steps, how many degrees warmer is point 5 than point 13? | 26.1788 | 0.01
+The left end has 60 degrees, the right end 20, and the rest starts at 0. After 800 steps, how many degrees warmer is point 2 than point 10? | 16.2513 | 0.01
+The left end has 90 degrees, the right end 0, and the rest starts at 0. After 300 steps, how many degrees warmer is point 8 than point 16? | 32.7162 | 0.01
+The left end has 100 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 25 degrees? An error of 10 steps is fine. | 152 | 0
+The left end has 80 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 25 degrees? An error of 10 steps is fine. | 198 | 0
+The left end has 60 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 25 degrees? An error of 10 steps is fine. | 329 | 0
+The left end has 60 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 20 degrees? An error of 10 steps is fine. | 217 | 0
+The left end has 100 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 25 degrees? An error of 10 steps is fine. | 152 | 0
+The left end has 70 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 15 degrees? An error of 10 steps is fine. | 130 | 0
+The left end has 100 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 15 degrees? An error of 10 steps is fine. | 97 | 0
+The left end has 60 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 15 degrees? An error of 10 steps is fine. | 152 | 0
+The left end has 100 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 15 degrees? An error of 10 steps is fine. | 97 | 0
+The left end has 90 degrees, the right end 0, and the rest starts at 0. After how many steps does the middle reach 20 degrees? An error of 10 steps is fine. | 134 | 0
