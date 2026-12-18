@@ -49,9 +49,11 @@ add_demo_test(all 4 --park-every=2 --move-every=3 --lose-every=5 --agents=30)
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
 # Supervision takes a locality for gone after 2 s without an answer, instead of
-# HPX's 60 s.
-set(started_localities --hpx:expect-connecting-localities --start-localities=3
-                       --detect-ms=2000
+# HPX's 60 s. The started localities get as many threads as the others, as HPX
+# refuses more than the machine has processing units.
+set(started_localities
+    --hpx:expect-connecting-localities --start-localities=3 --detect-ms=2000
+    --locality-threads=${ACCRETIX_TEST_THREADS}
 )
 
 add_demo_test(started 1 ${started_localities})
