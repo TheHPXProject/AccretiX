@@ -16,7 +16,7 @@ The task is small, but complete: running a tool, judging its result and trying a
 |---|---|---|
 | 1 | hub, agents, tools, and a scripted replacement for the model, on one machine | works |
 | 2 | the HPX engine of llama.cpp with a small model, as a component | works: Qwen3-4B answers 30 of 30 right, Qwen3-1.7B 22 |
-| 3 | localities on the card that start, join, leave and are killed | in progress: works on one machine, not yet on the card |
+| 3 | localities on the card that start, join, leave and are killed | in progress: works on one machine and on the card; HPX crashes now and then when localities disconnect |
 | 4 | a backend of llama.cpp for the Tensix cores | planned |
 
 ## How it works
@@ -148,6 +148,7 @@ hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localit
 |---|---|---|
 | `--start-localities` | 0 | localities started before the agents begin; needs `--hpx:expect-connecting-localities` |
 | `--hosts` | empty | where they run, in turn, separated by commas, started with ssh; empty: on this machine |
+| `--ssh-options` | none | further options of ssh for `--hosts`, for instance `"-F card.conf"` |
 | `--remote-program` | this program | the path of the program on those hosts |
 | `--locality-threads` | 4 | threads of each started locality |
 | `--start-timeout` | 60 | seconds a locality may take to connect and join |
@@ -156,7 +157,28 @@ hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localit
 | `--leave-every` | 0 | let a started locality leave after this many steps of all agents together |
 | `--replace-gone` | off | start a new locality for each started one that is gone |
 
-An agent on a started locality is created there, and moves to or from it by being created anew from its last step, not by migration: migration involves up to four localities, and doesn't recover if one of them is lost in between. A locality that leaves takes no new agents. Its agents are parked in a component storage on the host after their current step, and come back on another locality; once none is left, the locality is asked to leave. A started locality ends by itself if the program doesn't answer any more. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
+An agent on a started locality is created there, and moves to or from it by being created anew from its last step, not by migration: migration involves up to four localities, and doesn't recover if one of them is lost in between. A locality that leaves takes no new agents. Its agents are parked in a component storage on the host after their current step, and come back on another locality; once none is left, the locality is asked to leave. A started locality ends by itself if the program doesn't answer any more, and if it hasn't managed to leave after 5 s: now and then, HPX's `disconnect` doesn't return. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
+
+On the card, the program runs on the host, and starts the localities on the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them. The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
+
+```
+Host tt-bh0
+    HostName 127.0.0.1
+    Port 2222
+    User debian
+    IdentityFile <the key of the nodes>
+```
+
+The localities on the nodes connect to the host through the network of the card, so the program listens there:
+
+```bash
+hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
+    --hpx:hpx=tt-host:7910 --hpx:agas=tt-host:7910 \
+    --hpx:expect-connecting-localities --start-localities=3 --detect-ms=2000 \
+    --hosts=tt-bh0,tt-bh1,tt-bh2,tt-bh3 --ssh-options="-F card.conf" \
+    --remote-program=<path of the program for the nodes, on the nodes> \
+    --leave-every=10 --kill-every=7 --replace-gone
+```
 
 In Debug builds with one locality, add `--hpx:expect-connecting-localities` if agents are moved or parked: HPX asserts that networking is on when a migrated object is called.
 

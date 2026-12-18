@@ -11,6 +11,7 @@
 
 #include <hpx/hpx.hpp>
 #include <hpx/hpx_init.hpp>
+#include <hpx/include/process.hpp>
 #include <hpx/modules/string_util.hpp>
 
 #include "agents/hub.hpp"
@@ -107,6 +108,13 @@ int hpx_main(hpx::program_options::variables_map& vm)
             vm["remote-program"].as<std::string>() :
             hpx::util::get_executable_filename();
         lo.hosts = split(vm["hosts"].as<std::string>());
+        if (vm.count("ssh-options") != 0)
+        {
+            // one string, split like HPX's own command line options
+            hpx::process::launcher_options const ssh(
+                vm["ssh-options"].as<std::string>());
+            lo.ssh_options = ssh.get();
+        }
         lo.arguments.push_back("--hpx:threads=" +
             std::to_string(vm["locality-threads"].as<std::size_t>()));
         lo.start_timeout =
@@ -236,6 +244,8 @@ int main(int argc, char* argv[])
         ("hosts", value<std::string>()->default_value(""),
          "where the started localities run, in turn, separated by commas; "
          "empty: on this machine. They are started with ssh")
+        ("ssh-options", value<std::string>(),
+         "further options of ssh for --hosts, for instance \"-F card.conf\"")
         ("remote-program", value<std::string>(),
          "path of this program on the hosts; default: the one running here")
         ("locality-threads", value<std::size_t>()->default_value(4),

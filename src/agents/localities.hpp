@@ -36,6 +36,11 @@ namespace agents {
         // where the localities run, in turn. Empty: on this machine
         std::vector<std::string> hosts;
 
+        // further options of ssh, which starts the localities on the hosts,
+        // for instance {"-F", "card-ssh.conf"}. ssh uses the first value it
+        // gets for an option, so these come before HPX's own.
+        std::vector<std::string> ssh_options;
+
         // further arguments of each locality, for instance --hpx:threads=4
         std::vector<std::string> arguments;
 

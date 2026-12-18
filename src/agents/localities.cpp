@@ -24,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -342,7 +343,8 @@ namespace agents {
                     options.program, arguments);
             }
             return process::launch_connecting_locality(
-                process::on_host(host), options.program, arguments);
+                process::on_host(host, hpx::process::ssh(options.ssh_options)),
+                options.program, arguments);
         });
 
         if (launched.wait_until(deadline) != hpx::future_status::ready)
@@ -634,6 +636,21 @@ namespace agents {
                 std::_Exit(EXIT_FAILURE);
             }
         }
+
+        // Leaving can hang: now and then hpx::disconnect doesn't return (seen
+        // on the card, for a locality that had joined shortly before). The
+        // hub can end the process if it runs on the same machine, but on
+        // another host it can only end ssh, and the program there would stay.
+        // So this locality ends itself if it hasn't left after half of the
+        // time the hub waits. This needs a thread of the operating system:
+        // the HPX threads may be the ones that hang.
+        std::uint32_t const here = hpx::get_locality_id();
+        std::thread([here, timeout = locality_options{}.leave_timeout / 2]() {
+            std::this_thread::sleep_for(timeout);
+            std::fprintf(
+                stderr, "locality %u: leaving takes too long, ending\n", here);
+            std::_Exit(EXIT_FAILURE);
+        }).detach();
 
         // Tell the hub that this locality ends normally, and disconnect.
         hpx::supervision::publish_event(hpx::launch::sync, registry,
