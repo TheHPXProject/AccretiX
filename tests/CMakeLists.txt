@@ -80,3 +80,24 @@ add_demo_test(
   --park-every=3
   --lose-every=5
 )
+
+# The tools on Tensix cores (stage 4)
+if(ACCRETIX_WITH_TENSIX)
+  add_subdirectory(tensix)
+endif()
+
+# The demonstrator with the kernels of the tools on simulated Tensix cores: each
+# locality simulates a card of its own. The answers have to be right wherever
+# the kernels run.
+if(ACCRETIX_WITH_TENSIX AND HPX_TENSIX_TTSIM_LIBRARY)
+  set(ttsim --tensix=ttsim=${HPX_TENSIX_TTSIM_LIBRARY})
+
+  add_demo_test(tensix_one_locality 1 ${ttsim})
+  add_demo_test(tensix_four_localities 4 ${ttsim})
+  add_demo_test(tensix_move 4 ${ttsim} --move-every=1)
+  add_demo_test(tensix_always 4 ${ttsim},always)
+  add_demo_test(
+    tensix_kill_replace 1 ${started_localities} ${ttsim} --kill-every=15
+    --replace-gone
+  )
+endif()

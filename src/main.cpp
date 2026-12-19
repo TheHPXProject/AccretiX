@@ -18,6 +18,12 @@
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#if defined(ACCRETIX_HAVE_TENSIX)
+#include "tensix/kernel_statistics.hpp"
+#include "tensix/setup.hpp"
+#endif
+
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -69,6 +75,55 @@ namespace {
         return {items.begin(), items.end()};
     }
 }    // namespace
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+namespace {
+
+    // Where the kernels of the tools ran, from the steps of all agents, and
+    // what the pool of each locality did, for instance
+    //
+    //   kernels: 26 calls on Tensix cores, 34 on the CPUs (measured 50, ...)
+    //   locality 1 (ttsim): 4 Tensix cores taken, 9 handed out, ...
+    void print_tensix_counts(std::vector<agents::outcome> const& outcomes)
+    {
+        using agents::tensix::num_reasons;
+        std::array<std::size_t, 2> calls{};    // on the CPUs, on Tensix cores
+        std::array<std::size_t, num_reasons> why{};
+        for (agents::outcome const& o : outcomes)
+        {
+            for (agents::step const& s : o.history.steps)
+            {
+                if (s.kernel == agents::kernel_side::none)
+                    continue;
+                ++calls[s.kernel == agents::kernel_side::tensix ? 1 : 0];
+                if (s.why < num_reasons)
+                    ++why[s.why];
+            }
+        }
+        std::printf("kernels: %zu calls on Tensix cores, %zu on the CPUs "
+                    "(measured %zu, trying %zu, no core free %zu, failed %zu, "
+                    "forced %zu)\n",
+            calls[1], calls[0], why[0], why[1], why[2], why[3], why[4]);
+
+        for (agents::tensix::pool_report const& r :
+            agents::tensix::collect_pool_reports())
+        {
+            if (r.seconds == 0)
+            {
+                std::printf("locality %u: no Tensix cores (%s)\n", r.locality,
+                    r.where.c_str());
+                continue;
+            }
+            std::printf("locality %u (%s): %zu Tensix cores taken, %zu handed "
+                        "out, %zu loads, %zu refused, %zu retired, %.3f s "
+                        "handed out in all over %.3f s, %llu kernel cycles\n",
+                r.locality, r.where.c_str(), r.cores, r.leases, r.loads,
+                r.refused, r.retired, r.leased_seconds, r.seconds,
+                static_cast<unsigned long long>(r.kernel_cycles));
+        }
+    }
+}    // namespace
+#endif
 
 int hpx_main(hpx::program_options::variables_map& vm)
 {
@@ -125,6 +180,12 @@ int hpx_main(hpx::program_options::variables_map& vm)
             std::chrono::milliseconds(vm["detect-ms"].as<std::size_t>());
         lo.arguments.push_back(
             "--detect-ms=" + std::to_string(lo.detect.count()));
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+        // the started localities set up their pools of Tensix cores alike
+        for (std::string& o : agents::tensix::options_to_pass_on(vm))
+            lo.arguments.push_back(std::move(o));
+#endif
 
         started.emplace(std::move(lo));
         hpx::chrono::high_resolution_timer const timer;
@@ -194,6 +255,10 @@ int hpx_main(hpx::program_options::variables_map& vm)
     std::printf("\n");
     for (auto const& [reason, n] : reasons)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+    print_tensix_counts(outcomes);
+#endif
 
     // Let the started localities go, before this one ends.
     if (started)
@@ -266,8 +331,20 @@ int main(int argc, char* argv[])
          "start a new locality for each started one that is gone");
     // clang-format on
 
+#if defined(ACCRETIX_HAVE_TENSIX)
+    desc.add(agents::tensix::command_line_options());
+#endif
+
     hpx::init_params params;
     params.desc_cmdline = desc;
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+    // Every locality sets up its pool of Tensix cores when it starts, also
+    // those that hpxrun.py starts, where hpx_main doesn't run, and releases
+    // it before HPX ends
+    params.startup = [&desc] { agents::tensix::start_locality(desc); };
+    params.shutdown = [] { agents::tensix::stop_locality(); };
+#endif
 
     // Localities may be killed while the application runs. Messages to them
     // fail then, and HPX ignores the failure if nobody waits for it.

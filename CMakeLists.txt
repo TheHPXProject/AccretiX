@@ -76,6 +76,21 @@ if(ACCRETIX_WITH_LLAMA)
   endif()
 endif()
 
+# The tools on the Tensix cores of a Tenstorrent card (stage 4): needs HPX with
+# the module async_tensix (HPX_WITH_TENSIX) and the compiler for the Tensix
+# cores (sfpi)
+option(ACCRETIX_WITH_TENSIX "Run the tools on Tensix cores too" OFF)
+
+if(ACCRETIX_WITH_TENSIX)
+  if(NOT HPX_WITH_TENSIX OR NOT COMMAND add_hpx_tensix_program)
+    message(
+      FATAL_ERROR
+        "ACCRETIX_WITH_TENSIX needs HPX built with HPX_WITH_TENSIX=ON and the "
+        "compiler for the Tensix cores"
+    )
+  endif()
+endif()
+
 add_subdirectory(src)
 
 if(ACCRETIX_WITH_TESTS)

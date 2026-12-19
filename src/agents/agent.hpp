@@ -16,6 +16,7 @@
 
 #include "agents/conversation.hpp"
 #include "model/model.hpp"
+#include "tools/tools.hpp"
 
 #include <utility>
 
@@ -51,7 +52,8 @@ namespace agents {
             HPX_DEFINE_COMPONENT_ACTION(agent, do_step)
 
             // HPX needs the rest for the migration: it serializes the agent,
-            // creates a copy on the other locality, and deletes this one.
+            // creates a copy on the other locality, and deletes this one. The
+            // copy has no Tensix core, see kernels_.
             agent(agent const&) = default;
             agent(agent&&) = default;
             agent& operator=(agent const&) = default;
@@ -68,6 +70,13 @@ namespace agents {
         private:
             conversation conversation_;
             hpx::id_type model_;
+
+            // Runs the kernels of the tools, on a Tensix core of this
+            // locality that the agent has to itself. Not serialized: when the
+            // agent moves or is parked, HPX destroys it here, which gives the
+            // core back to the pool of this locality. On the new locality the
+            // first call takes a core there.
+            kernel_runner kernels_;
         };
     }    // namespace server
 
