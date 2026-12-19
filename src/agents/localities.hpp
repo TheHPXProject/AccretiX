@@ -81,8 +81,8 @@ namespace agents {
         // A locality that connects after that isn't used.
         hpx::id_type start() const;
 
-        // The localities that were started and are still there, and are not
-        // about to leave
+        // The localities that were started and are still there, are not
+        // about to leave, and aren't suspected by supervision of being lost
         std::vector<hpx::id_type> alive() const;
 
         // How many were started so far, and how many of them are gone
@@ -94,6 +94,15 @@ namespace agents {
         // locality's id.
         hpx::shared_future<hpx::id_type> when_gone(
             hpx::id_type const& locality) const;
+
+        // Waits until supervision suspects the given locality of being lost,
+        // or it is gone, at most a little longer than supervision takes to
+        // suspect a locality. Returns whether it is suspected or gone; false
+        // also for a locality that wasn't started here.
+        //
+        // For a call to the locality that failed: if the locality is about
+        // to be lost, the next agent shouldn't go there.
+        bool wait_until_unusable(hpx::id_type const& locality) const;
 
         // Counts an agent on a locality, as long as the returned token exists.
         // A locality leaves only once no token for it exists any more. Returns

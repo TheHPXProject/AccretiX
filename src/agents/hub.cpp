@@ -44,7 +44,9 @@ namespace agents {
                 hpx::find_remote_localities();
             if (places.empty())
                 return hpx::find_here();
-            return places[next++ % places.size()];
+            // Only a counter: it orders nothing else, so relaxed suffices
+            return places[next.fetch_add(1, std::memory_order_relaxed) %
+                places.size()];
         }
 
         // An agent, and the locality it lives on. The hub chooses the place
@@ -69,70 +71,53 @@ namespace agents {
             return {std::move(a), where, std::move(occupancy)};
         }
 
-        // Whether a locality was started by the hub, and can be killed or
-        // leave while the agents run.
-        bool is_started(hub_options const& options, hpx::id_type const& where)
+        // Creates an agent here, with the given state. Its name is managed
+        // here then, for good: calls to an agent that can migrate go through
+        // the locality managing its name, so the name must live as long as the
+        // hub, wherever the agent goes.
+        agent create_here(conversation const& c, model const& m)
         {
-            return options.started != nullptr && where != hpx::find_here();
+            return agent(
+                hpx::new_<server::agent>(hpx::find_here(), c, m.get_id()));
         }
 
-        // Creates an agent with the given state directly on a locality. Its
-        // name is managed there and ends with that locality: calls to it go
-        // straight there, and fail when it is gone instead of waiting.
-        placed_agent create_on(conversation const& c, model const& m,
-            hpx::id_type const& where, hub_options const& options)
-        {
-            return placed(agent(hpx::new_<server::agent>(where, c, m.get_id())),
-                where, options);
-        }
-
-        // Moves an agent to another locality.
+        // Moves an agent to the given locality. HPX migrates it, and its name
+        // stays the same.
         //
-        // Between localities that stay, HPX migrates it, and its name stays
-        // the same. Migration involves up to four localities (the one that
-        // asks, the home of the name, the old and the new place), and doesn't
-        // recover if one of them is lost in between. So to or from a started
-        // locality, the agent is created anew from its state, and the old one
-        // is deleted when the last reference to it goes away. Its name changes
-        // then, which is fine: only the hub knows it.
+        // Migration involves up to four localities: the one that asks (here),
+        // the one managing the name (here as well, see create_here), and the
+        // old and the new place. If the new place is lost meanwhile, the
+        // migration fails and the agent stays where it was. If the old place
+        // is lost, the agent is lost with it, and the call throws; the caller
+        // creates it anew from its last state then (see answer_question).
         //
-        // \param c  the state of the agent, as its last step returned it. It
-        //           is the same as the agent's own, as only the hub calls an
-        //           agent, and only one step at a time: when the hub moves it,
-        //           nothing of the agent runs or waits.
-        placed_agent move(placed_agent const& p, conversation const& c,
-            model const& m, hub_options const& options)
+        // The agent's state is the same as its last step returned it: only
+        // the hub calls an agent, and only one step at a time, so nothing of
+        // the agent runs or waits while it moves.
+        placed_agent move_to(agent const& a, hpx::id_type const& where,
+            hub_options const& options)
         {
-            hpx::id_type const where = next_place(options);
-            if (is_started(options, p.where) || is_started(options, where))
-                return create_on(c, m, where, options);
-
             return placed(agent(hpx::components::migrate<server::agent>(
-                              p.a.get_id(), where)),
+                              a.get_id(), where)),
                 where, options);
         }
 
-        // Creates an agent that starts with the given state.
-        //
-        // On a started locality it is created there. Otherwise it is created
-        // here and moves away at once: the locality that creates a component
-        // manages its name for good, and messages to components that can
-        // migrate go through there. If an agent that migrates were created on
-        // another locality, its name would be lost when that locality ends.
+        // Moves an agent to the next place in turn (see move_to)
+        placed_agent move(placed_agent const& p, hub_options const& options)
+        {
+            return move_to(p.a, next_place(options), options);
+        }
+
+        // Creates an agent that starts with the given state, here, and moves
+        // it to its place at once (see create_here).
         placed_agent create(
             conversation const& c, model const& m, hub_options const& options)
         {
+            agent const a = create_here(c, m);
             hpx::id_type const where = next_place(options);
-            if (is_started(options, where))
-                return create_on(c, m, where, options);
-
-            placed_agent const here =
-                create_on(c, m, hpx::find_here(), options);
             if (where == hpx::find_here())
-                return here;
-            return placed(agent(hpx::components::migrate<server::agent>(
-                              here.a.get_id(), where)),
-                where, options);
+                return placed(a, where, options);
+            return move_to(a, where, options);
         }
 
         // Parks an agent: HPX serializes it and keeps the bytes in the storage.
@@ -140,70 +125,34 @@ namespace agents {
         // This is for agents that wait for a long time, and to clear a locality
         // before it leaves.
         //
-        // Only an agent whose name is managed here can be parked, so that the
-        // name outlives every other locality. One on a started locality is
-        // first created anew here (see move).
-        //
-        // The returned id is the only thing that is left of the agent, and is
-        // needed to get it back.
-        hpx::id_type park(placed_agent const& p, conversation const& c,
-            model const& m, hub_options const& options,
+        // The returned id is the agent's name, the only thing that is left of
+        // it, and is needed to get it back.
+        hpx::id_type park(placed_agent const& p,
             hpx::components::component_storage const& storage)
         {
-            hpx::id_type const id = is_started(options, p.where) ?
-                create_on(c, m, hpx::find_here(), options).a.get_id() :
-                p.a.get_id();
             hpx::components::migrate_to_storage<server::agent>(
-                id, storage.get_id())
+                p.a.get_id(), storage.get_id())
                 .get();
-            return id;
+            return p.a.get_id();
         }
 
-        // Creates a parked agent again, on any locality. It has the same id as
-        // before, so everybody who knows the agent can go on using it, unless
-        // it goes to a started locality: then it comes back here, and is
-        // created anew there (see move).
-        placed_agent unpark(hpx::id_type const& id, conversation const& c,
-            model const& m, hub_options const& options)
+        // Creates a parked agent again, on any locality. It has the same name
+        // as before, so everybody who knows the agent can go on using it.
+        placed_agent unpark(hpx::id_type const& id, hub_options const& options)
         {
             hpx::id_type const where = next_place(options);
-            if (!is_started(options, where))
-            {
-                return placed(
-                    agent(hpx::components::migrate_from_storage<server::agent>(
-                        id, where)),
-                    where, options);
-            }
-
-            // The agent here is deleted when this function returns.
-            hpx::components::migrate_from_storage<server::agent>(
-                id, hpx::find_here())
-                .get();
-            return create_on(c, m, where, options);
+            return placed(
+                agent(hpx::components::migrate_from_storage<server::agent>(
+                    id, where)),
+                where, options);
         }
 
-        // One step of the agent. If its locality is gone before the step has
-        // ended, this throws: the step's answer would never come, as HPX
-        // doesn't cancel calls to a component that can migrate (see
-        // hpx::force_disconnect).
-        conversation do_step(placed_agent const& p, hub_options const& options)
+        // One step of the agent. If its locality is lost before the step has
+        // ended, this throws: HPX completes the calls to a component that can
+        // migrate once the locality it lives on is lost.
+        conversation do_step(placed_agent const& p)
         {
-            hpx::future<conversation> step = p.a.do_step();
-
-            hpx::shared_future<hpx::id_type> gone;
-            if (options.started != nullptr)
-                gone = options.started->when_gone(p.where);
-            if (!gone.valid())    // not a started locality
-                return step.get();
-
-            // whichever comes first
-            auto result = hpx::when_any(std::move(step), gone).get();
-            if (result.index == 1)
-            {
-                HPX_THROW_EXCEPTION(hpx::error::network_error,
-                    "answer_question", "the locality of the agent is gone");
-            }
-            return hpx::get<0>(result.futures).get();
+            return p.a.do_step().get();
         }
 
         // What all agents share while they run
@@ -308,19 +257,21 @@ namespace agents {
                     if (options.started != nullptr &&
                         options.started->leaving(p->where))
                     {
-                        hpx::id_type const id =
-                            park(*p, c, m, options, storage);
+                        hpx::id_type const id = park(*p, storage);
                         p.reset();    // gives up its place there
-                        p = unpark(id, c, m, options);
+                        p = unpark(id, options);
                         ++o.cleared;
                     }
 
-                    c = do_step(*p, options);
+                    c = do_step(*p);
                     if (c.is_done())
                         break;
 
                     // The rest of this block only happens if it is asked for.
-                    std::size_t const all = ++shared.steps;
+                    // only a counter, see next_place()
+                    std::size_t const all =
+                        shared.steps.fetch_add(1, std::memory_order_relaxed) +
+                        1;
                     if (options.kill_every != 0 &&
                         all % options.kill_every == 0)
                     {
@@ -343,16 +294,15 @@ namespace agents {
                     }
                     if (options.move_every != 0 && n % options.move_every == 0)
                     {
-                        p = move(*p, c, m, options);
+                        p = move(*p, options);
                         ++o.moved;
                     }
                     if (options.park_every != 0 && n % options.park_every == 0)
                     {
                         // A real hub would wait here until there is something
                         // to do for the agent, or a locality to live on.
-                        hpx::id_type const id =
-                            park(*p, c, m, options, storage);
-                        p = unpark(id, c, m, options);
+                        hpx::id_type const id = park(*p, storage);
+                        p = unpark(id, options);
                         ++o.parked;
                     }
                 }
@@ -363,20 +313,25 @@ namespace agents {
                     // step is done twice, which does no harm: all tools give
                     // the same result again.
                     o.reasons.push_back(hpx::get_error_what(e));
+                    std::optional<hpx::id_type> where;
                     if (p)
                     {
                         ++o.restored;
+                        where = p->where;
                         p.reset();
                     }
 
-                    // The locality of the agent may have ended just now, and
-                    // stays in the list until supervision notices it. The
-                    // next agent may be placed there again, so don't try too
-                    // often.
-                    if (!std::exchange(lost_on_purpose, false))
+                    // The locality of the agent may have ended just now. Until
+                    // supervision suspects it, it stays among those agents are
+                    // placed on (see localities::alive), and the next agent
+                    // could go there again. So wait until it is suspected, or
+                    // until it is clear that it still answers. Not for an
+                    // agent the hub gave up itself, or one that wasn't on a
+                    // started locality.
+                    if (!std::exchange(lost_on_purpose, false) && where &&
+                        options.started != nullptr)
                     {
-                        hpx::this_thread::sleep_for(
-                            std::chrono::milliseconds(100));
+                        options.started->wait_until_unusable(*where);
                     }
                 }
             }
