@@ -83,7 +83,7 @@ The engine therefore gives llama.cpp's compute threads a CPU mask of their own: 
 
 ## Building
 
-It needs HPX with the distributed runtime, a parcelport (TCP), supervision (`HPX_WITH_SUPERVISION=ON`), and the component storage of [HPX#8704](https://github.com/TheHPXProject/hpx/pull/8704). Killing localities also needs a fix of HPX's default write handler, which isn't in HPX yet: without it, a message to a killed locality can end the program.
+It needs HPX with the distributed runtime, a parcelport (TCP), supervision (`HPX_WITH_SUPERVISION=ON`), and the component storage of [HPX#8704](https://github.com/TheHPXProject/hpx/pull/8704), at the version given in [Reproducing](#reproducing). For the Tensix cores, HPX has to be built with the external modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`async_tensix` for the Tensix cores; it also has `parcelport_blackhole`, a parcelport over the network of the card's chip): clone it, and configure HPX with `-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON` (see [With Tensix cores](#with-tensix-cores)). Killing localities also needs a fix of HPX's default write handler, which isn't in HPX yet: without it, a message to a killed locality can end the program.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<HPX build or install>/lib/cmake/HPX
@@ -107,6 +107,32 @@ hpxrun.py build/src/accretix -l 1 -t 4 -- --model-file Qwen3-4B-Q8_0.gguf --plac
 Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
 
 One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads get the processing units that HPX's worker threads aren't bound to.
+
+### With Tensix cores
+
+With `-DACCRETIX_WITH_TENSIX=ON`, the tools' kernels, which simulate the rod, can also run on the Tensix cores of a Blackhole card, decided for each call (see [docs/tensix-rod.md](docs/tensix-rod.md)). This needs:
+
+- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`, from `33a87dc` on);
+- on an x86_64 machine, Tenstorrent's compiler [sfpi](https://github.com/tenstorrent/sfpi) (8.4.0) for the programs of the Tensix cores, found in `/opt/tenstorrent/sfpi` or through `SFPI_ROOT`;
+- for the tests and runs without a card, Tenstorrent's simulator [ttsim](https://github.com/tenstorrent/ttsim) (1.19.0, `libttsim_bh.so`), found through `TTSIM_ROOT` when HPX is configured.
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmake/HPX \
+    -DACCRETIX_WITH_TENSIX=ON
+ninja -C build
+ctest --test-dir build --output-on-failure
+```
+
+The kernels are listed in `src/tools/simulation.hpp` (`HPX_TENSIX_KERNELS`), and the build compiles them into the program `accretix_kernels`, which is built into the demonstrator. With ttsim, the tests run every test of the demonstrator again with simulated Tensix cores (`tensix.*`), and the kernels alone in `tests/tensix`.
+
+sfpi exists only for x86_64, so a build for the card's nodes takes the programs of a build on an x86_64 machine, of the same sources, from its directory `tensix_programs`:
+
+```bash
+cmake -S . -B build-nodes -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<HPX for riscv64>/lib/cmake/HPX \
+    -DACCRETIX_WITH_TENSIX=ON -DHPX_TENSIX_PROGRAM_DIR=<x86_64 build>/tensix_programs
+```
+
+The build fails if the program wasn't compiled from the same sources (its digest differs). HPX for the nodes is built in the same way, with the module and `HPX_TENSIX_PROGRAM_DIR` pointing to the `tensix_programs` of the x86_64 build of HPX.
 
 ### Tests
 
@@ -180,7 +206,63 @@ hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
     --leave-every=10 --kill-every=7 --replace-gone
 ```
 
+### On Tensix cores
+
+Built with `ACCRETIX_WITH_TENSIX`, every locality sets up a pool of Tensix cores from its command line. An agent takes a core with its first call, gives it back when it moves, is parked or ends, and its calls run where they were faster so far (or on the Tensix side always, with `,always`); without a core, they run on the CPUs. At the end, the program prints for each locality how many cores it took, how often, and how many calls ran on each side.
+
+| option | default | meaning |
+|---|---|---|
+| `--tensix` | `card` on the card's nodes, `off` elsewhere | `card`, `ttsim=<libttsim_bh.so>` (a simulated card for each locality), or `off`; with `,always`, every call runs on the Tensix side |
+| `--tensix-cores` | 4 | the most Tensix cores the pool of a locality takes at a time; on the card at most 4 |
+| `--tensix-node` | 0 | the node of the card whose share of the Tensix cores the pool takes, 0 to 3 (three columns, 30 cores each) |
+| `--expect-tensix` | | for the tests: fail unless some calls (`calls`), all calls (`all`), or some calls and some without a free core (`no-core`) ran on Tensix cores |
+
+In the simulator, on any x86_64 machine:
+
+```bash
+hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- \
+    --tensix=ttsim=<directory of ttsim>/libttsim_bh.so --move-every=3 --park-every=2
+hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
+    --start-localities=3 --kill-every=10 --detect-ms=2000 \
+    --tensix=ttsim=<directory of ttsim>/libttsim_bh.so
+```
+
+The localities that the program starts get the same Tensix options. ttsim is much slower than the cores of a card, so with `,always` the runs take longer.
+
+On the card, the program runs on the host and starts the localities on the nodes, as above, with the node build. The host passes its `--tensix` to them, so it has to be given as `--tensix=card` (the pool of the host can't reach a card, so the calls of agents on the host run on its CPUs):
+
+```bash
+hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
+    --hpx:hpx=tt-host:7910 --hpx:agas=tt-host:7910 \
+    --hpx:expect-connecting-localities --start-localities=1 --detect-ms=2000 \
+    --hosts=tt-bh0 --ssh-options="-F card.conf" \
+    --remote-program=<path of the program for the nodes, on the nodes> \
+    --tensix=card --tensix-node=0
+```
+
+The program on the nodes reaches the Tensix cores through `/dev/mem` and windows 216 to 223 of the node's L2CPU, which the card's Linux leaves free; it needs the right to open `/dev/mem`. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
+
+Not yet: this hasn't run on a card. All started localities get the same `--tensix-node`, so with localities on several nodes they all use the share of one node; one locality per node, each with its own share, is the next step.
+
 In Debug builds with one locality, add `--hpx:expect-connecting-localities` if agents are moved or parked: HPX asserts that networking is on when a migrated object is called.
+
+## Reproducing
+
+What is needed besides this repository, with the versions this branch is built and tested with:
+
+| what | version | for |
+|---|---|---|
+| HPX | master `eef581c4e8` with the open pull requests that stage 3 needs merged into it, in this order: [#8726](https://github.com/TheHPXProject/hpx/pull/8726), [#8750](https://github.com/TheHPXProject/hpx/pull/8750) (with [#8727](https://github.com/TheHPXProject/hpx/pull/8727)), [#8731](https://github.com/TheHPXProject/hpx/pull/8731), [#8740](https://github.com/TheHPXProject/hpx/pull/8740) and [#8816](https://github.com/TheHPXProject/hpx/pull/8816) (#8731 and #8750 conflict in `supervision_dispatch`); HPX master once they are merged | everything |
+| HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
+| GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
+| Boost, hwloc | 1.87.0, 2.12.0 | HPX |
+| [llama.cpp](https://github.com/TheHPXProject/llama.cpp), branch `hpx-engine`, and a model (Qwen3-4B Q8_0) | | the language model |
+| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `33a87dc` or later, as external modules of HPX | the Tensix cores |
+| [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.4.0) | 8.4.0, x86_64 only | the programs of the Tensix cores |
+| [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
+| a Tenstorrent Blackhole p150a card with Linux on its four RISC-V nodes, reached with ssh through ports of the host (see above), with windows 216 to 223 of each node free | | runs on the card |
+
+The tests run without a card. The CI image `ghcr.io/thehpxproject/hpx-tensix` has HPX with the modules, sfpi and ttsim; it is built from hpx-blackhole-modules and HPX master, so it can build this branch only once the pull requests above are merged.
 
 ## License
 
