@@ -266,7 +266,7 @@ The tests run without a card. The CI image `ghcr.io/thehpxproject/hpx-tensix` ha
 
 ## Acknowledgements
 
-The language model runs on [llama.cpp](https://github.com/ggml-org/llama.cpp), by Georgi Gerganov and its many contributors. The HPX continuous-batching engine in it was developed by bitaY ([@byekrang](https://github.com/byekrang)) and Ashk in [byekrang/llama.cpp](https://github.com/byekrang/llama.cpp); the branch `hpx-engine` carries it onto the current llama.cpp. Thank you!
+The language model runs on [llama.cpp](https://github.com/ggml-org/llama.cpp), by Georgi Gerganov and its many contributors. The HPX continuous-batching engine in it was developed by bitaY ([@byekrang](https://github.com/byekrang)) and Ashk in [byekrang/llama.cpp](https://github.com/byekrang/llama.cpp); the branch `hpx-engine` carries it onto the current llama.cpp. The language model's sessions are to survive the loss of their locality with [InferX](https://github.com/RohanOnKeys/InferX) by rohan ([@RohanOnKeys](https://github.com/RohanOnKeys)), which keeps the KV caches of llama.cpp sessions alive across HPX localities under HPX's supervision, with session export and import in [a branch of llama.cpp](https://github.com/RohanOnKeys/llama.cpp/tree/inferx-session-ranges); it follows [langX](https://github.com/RohanOnKeys/langX) and [RayX](https://github.com/byekrang/RayX). Thank you!
 
 ## License
 
