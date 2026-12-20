@@ -148,7 +148,12 @@ namespace agents::tensix {
              "on the card at most 4, the number of free windows")
             ("tensix-node", value<std::size_t>()->default_value(0),
              "the node of the card whose share of the Tensix cores the pool "
-             "takes, 0 to 3: three columns, 30 cores");
+             "takes, 0 to 3: three columns, 30 cores")
+            ("expect-tensix", value<std::string>()->default_value(""),
+             "for the tests, the program fails unless the kernels ran so: "
+             "calls (some on Tensix cores), all (all on the Tensix side but "
+             "those that found no core free), no-core (some on Tensix cores, "
+             "and some found no core free)");
         // clang-format on
 
         return desc;

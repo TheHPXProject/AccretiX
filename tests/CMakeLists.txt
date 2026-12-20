@@ -22,29 +22,23 @@ set(ACCRETIX_TEST_THREADS
 )
 
 # Adds a test that runs the demonstrator on the given number of localities, with
-# the given options of the demonstrator
+# the given options of the demonstrator. The test is called
+# demo.<demo_prefix><name>, and gets the options in demo_options as well, if the
+# caller sets these variables (see add_demo_tests).
 function(add_demo_test name localities)
   add_test(
-    NAME demo.${name}
+    NAME demo.${demo_prefix}${name}
     COMMAND
       "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:accretix> -l
       ${localities} -t ${ACCRETIX_TEST_THREADS} -p tcp -- --questions
-      "${PROJECT_SOURCE_DIR}/questions/heat.txt" ${ARGN}
+      "${PROJECT_SOURCE_DIR}/questions/heat.txt" ${ARGN} ${demo_options}
   )
 
   # the localities of one run use fixed TCP ports on this machine
-  set_tests_properties(demo.${name} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+  set_tests_properties(
+    demo.${demo_prefix}${name} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
+  )
 endfunction()
-
-add_demo_test(one_locality 1)
-add_demo_test(two_localities 2)
-add_demo_test(four_localities 4)
-add_demo_test(one_agent 4 --agents=1)
-add_demo_test(move 4 --move-every=1)
-add_demo_test(park_one_locality 1 --park-every=1)
-add_demo_test(park 4 --park-every=1)
-add_demo_test(lose 4 --lose-every=2)
-add_demo_test(all 4 --park-every=2 --move-every=3 --lose-every=5 --agents=30)
 
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
@@ -56,30 +50,47 @@ set(started_localities
     --locality-threads=${ACCRETIX_TEST_THREADS}
 )
 
-add_demo_test(started 1 ${started_localities})
-add_demo_test(
-  started_move_park_lose 1 ${started_localities} --move-every=2 --park-every=3
-  --lose-every=5
-)
-add_demo_test(kill 1 ${started_localities} --kill-every=10)
-add_demo_test(leave 1 ${started_localities} --leave-every=10)
-add_demo_test(
-  leave_replace 1 ${started_localities} --leave-every=10 --replace-gone
-)
-add_demo_test(
-  kill_replace 1 ${started_localities} --kill-every=15 --replace-gone
-)
-add_demo_test(
-  come_and_go
-  1
-  ${started_localities}
-  --leave-every=10
-  --kill-every=7
-  --replace-gone
-  --move-every=2
-  --park-every=3
-  --lose-every=5
-)
+# The tests of the demonstrator: on localities of hpxrun.py, with agents that
+# are moved, parked or lost, and on localities that the program starts, which
+# leave or are killed. Once as they are, and once with the kernels of the tools
+# on simulated Tensix cores.
+function(add_demo_tests)
+  add_demo_test(one_locality 1)
+  add_demo_test(two_localities 2)
+  add_demo_test(four_localities 4)
+  add_demo_test(one_agent 4 --agents=1)
+  add_demo_test(move 4 --move-every=1)
+  add_demo_test(park_one_locality 1 --park-every=1)
+  add_demo_test(park 4 --park-every=1)
+  add_demo_test(lose 4 --lose-every=2)
+  add_demo_test(all 4 --park-every=2 --move-every=3 --lose-every=5 --agents=30)
+  add_demo_test(started 1 ${started_localities})
+  add_demo_test(
+    started_move_park_lose 1 ${started_localities} --move-every=2
+    --park-every=3 --lose-every=5
+  )
+  add_demo_test(kill 1 ${started_localities} --kill-every=10)
+  add_demo_test(leave 1 ${started_localities} --leave-every=10)
+  add_demo_test(
+    leave_replace 1 ${started_localities} --leave-every=10 --replace-gone
+  )
+  add_demo_test(
+    kill_replace 1 ${started_localities} --kill-every=15 --replace-gone
+  )
+  add_demo_test(
+    come_and_go
+    1
+    ${started_localities}
+    --leave-every=10
+    --kill-every=7
+    --replace-gone
+    --move-every=2
+    --park-every=3
+    --lose-every=5
+  )
+endfunction()
+
+add_demo_tests()
 
 # The tools on Tensix cores (stage 4)
 if(ACCRETIX_WITH_TENSIX)
@@ -88,16 +99,33 @@ endif()
 
 # The demonstrator with the kernels of the tools on simulated Tensix cores: each
 # locality simulates a card of its own. The answers have to be right wherever
-# the kernels run.
+# the kernels run, and some of the calls have to run on Tensix cores
+# (--expect-tensix). An agent that moves, is parked or is lost gives its core
+# back; a killed locality takes its cores with it, and its replacement takes
+# cores of its own.
 if(ACCRETIX_WITH_TENSIX AND HPX_TENSIX_TTSIM_LIBRARY)
   set(ttsim --tensix=ttsim=${HPX_TENSIX_TTSIM_LIBRARY})
 
-  add_demo_test(tensix_one_locality 1 ${ttsim})
-  add_demo_test(tensix_four_localities 4 ${ttsim})
-  add_demo_test(tensix_move 4 ${ttsim} --move-every=1)
-  add_demo_test(tensix_always 4 ${ttsim},always)
+  set(demo_prefix tensix.)
+  set(demo_options ${ttsim} --expect-tensix=calls)
+  add_demo_tests()
+
+  # every call on the Tensix side, except those that find no core free
+  set(demo_options)
+  add_demo_test(always 4 ${ttsim},always --expect-tensix=all)
   add_demo_test(
-    tensix_kill_replace 1 ${started_localities} ${ttsim} --kill-every=15
-    --replace-gone
+    always_move_park_lose
+    4
+    ${ttsim},always
+    --expect-tensix=all
+    --move-every=2
+    --park-every=3
+    --lose-every=5
+  )
+
+  # more agents than cores: 16 agents share 2 cores, the others use the CPUs
+  add_demo_test(
+    more_agents_than_cores 1 ${ttsim},always --tensix-cores=2
+    --expect-tensix=no-core
   )
 endif()

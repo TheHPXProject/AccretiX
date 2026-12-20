@@ -84,11 +84,20 @@ namespace {
     //
     //   kernels: 26 calls on Tensix cores, 34 on the CPUs (measured 50, ...)
     //   locality 1 (ttsim): 4 Tensix cores taken, 9 handed out, ...
-    void print_tensix_counts(std::vector<agents::outcome> const& outcomes)
+    //
+    // Returns whether the calls ran where --expect-tensix asks for, for the
+    // tests: "calls" (some on Tensix cores), "all" (all on the Tensix side,
+    // but those that found no core free), "no-core" (some on Tensix cores,
+    // and some found no core free), or "" (anywhere).
+    bool print_tensix_counts(
+        std::vector<agents::outcome> const& outcomes, std::string const& expect)
     {
         using agents::tensix::num_reasons;
+        using agents::tensix::reason;
         std::array<std::size_t, 2> calls{};    // on the CPUs, on Tensix cores
         std::array<std::size_t, num_reasons> why{};
+        // on the CPUs, though a core was free
+        std::size_t cpus_by_choice = 0;
         for (agents::outcome const& o : outcomes)
         {
             for (agents::step const& s : o.history.steps)
@@ -98,6 +107,12 @@ namespace {
                 ++calls[s.kernel == agents::kernel_side::tensix ? 1 : 0];
                 if (s.why < num_reasons)
                     ++why[s.why];
+                if (s.kernel == agents::kernel_side::cpus &&
+                    s.why != static_cast<std::uint8_t>(reason::no_cores) &&
+                    s.why != static_cast<std::uint8_t>(reason::failed))
+                {
+                    ++cpus_by_choice;
+                }
             }
         }
         std::printf("kernels: %zu calls on Tensix cores, %zu on the CPUs "
@@ -121,6 +136,18 @@ namespace {
                 r.refused, r.retired, r.leased_seconds, r.seconds,
                 static_cast<unsigned long long>(r.kernel_cycles));
         }
+
+        bool const on_tensix = calls[1] != 0;
+        bool const ok = expect.empty() || (expect == "calls" && on_tensix) ||
+            (expect == "all" && on_tensix && cpus_by_choice == 0) ||
+            (expect == "no-core" && on_tensix &&
+                why[static_cast<std::size_t>(reason::no_cores)] != 0);
+        if (!ok)
+        {
+            std::printf("the kernels didn't run as --expect-tensix=%s asks\n",
+                expect.c_str());
+        }
+        return ok;
     }
 }    // namespace
 #endif
@@ -257,7 +284,10 @@ int hpx_main(hpx::program_options::variables_map& vm)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
 
 #if defined(ACCRETIX_HAVE_TENSIX)
-    print_tensix_counts(outcomes);
+    bool const kernels_ok =
+        print_tensix_counts(outcomes, vm["expect-tensix"].as<std::string>());
+#else
+    bool const kernels_ok = true;
 #endif
 
     // Let the started localities go, before this one ends.
@@ -268,9 +298,10 @@ int hpx_main(hpx::program_options::variables_map& vm)
         started.reset();
     }
 
-    // 0 only if all answers are right, for the tests
+    // 0 only if all answers are right, and the kernels ran where the tests
+    // expect
     hpx::finalize();
-    return right == tasks.size() ? 0 : 1;
+    return right == tasks.size() && kernels_ok ? 0 : 1;
 }
 
 int main(int argc, char* argv[])
