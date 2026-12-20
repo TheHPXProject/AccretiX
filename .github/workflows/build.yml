@@ -64,3 +64,33 @@ jobs:
       shell: bash
       run: |
         cmake --build build-llama -j 4
+
+  # The demonstrator with the tools' kernels on Tensix cores, simulated: in the
+  # image with HPX built with the modules of hpx-blackhole-modules, sfpi and
+  # ttsim, built by its workflow "Tensix images" (public, no credentials). The
+  # module's setup finds ttsim through TTSIM_ROOT of the image, and the tests
+  # run every demonstrator test also with Tensix cores.
+  tensix:
+    runs-on: ubuntu-latest
+    container: ghcr.io/thehpxproject/hpx-tensix:latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Configure
+      shell: bash
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DACCRETIX_WITH_TENSIX=ON
+
+    - name: Build
+      shell: bash
+      run: |
+        cmake --build build -j 4
+
+    # without the simulator, the tests with Tensix cores would be missing
+    - name: Test
+      shell: bash
+      run: |
+        test "$(ctest --test-dir build --show-only | grep -c 'tensix\.')" -ge 21
+        ctest --test-dir build --output-on-failure
