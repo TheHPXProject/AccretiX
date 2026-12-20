@@ -93,7 +93,7 @@ ctest --test-dir build --output-on-failure
 
 ### With a language model
 
-The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp. llama.cpp is then built as a part of the demonstrator:
+The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `1450385`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
 
 ```bash
 git clone -b hpx-engine https://github.com/TheHPXProject/llama.cpp
@@ -256,13 +256,17 @@ What is needed besides this repository, with the versions this branch is built a
 | HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
-| [llama.cpp](https://github.com/TheHPXProject/llama.cpp), branch `hpx-engine`, and a model (Qwen3-4B Q8_0) | | the language model |
+| [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`1450385`](https://github.com/TheHPXProject/llama.cpp/commit/1450385698): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
 | [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `33a87dc` or later, as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.4.0) | 8.4.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
 | a Tenstorrent Blackhole p150a card, set up with [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup): Tenstorrent's kernel driver on the host, Linux on the four RISC-V nodes (tt-bh-linux with its patches), the host in the nodes' network, HPX for the nodes, sfpi and ttsim, and optionally the kernel module `bh_nodes` on the nodes | tt-kmd 2.12.0, tt-bh-linux `9f9597d` (release v0.11) | runs on the card |
 
 The tests run without a card. The CI image `ghcr.io/thehpxproject/hpx-tensix` has HPX with the modules, sfpi and ttsim; it is built from hpx-blackhole-modules and HPX master, so it can build this branch only once the pull requests above are merged.
+
+## Acknowledgements
+
+The language model runs on [llama.cpp](https://github.com/ggml-org/llama.cpp), by Georgi Gerganov and its many contributors. The HPX continuous-batching engine in it was developed by bitaY ([@byekrang](https://github.com/byekrang)) and Ashk in [byekrang/llama.cpp](https://github.com/byekrang/llama.cpp); the branch `hpx-engine` carries it onto the current llama.cpp. Thank you!
 
 ## License
 
