@@ -242,7 +242,20 @@ hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
 
 The program on the nodes reaches the Tensix cores through `/dev/mem` and windows 216 to 223 of the node's L2CPU, so it has to run as root on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) sets up the card and lists which windows are taken. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
 
-Not yet: this hasn't run on a card. All started localities get the same `--tensix-node`, so with localities on several nodes they all use the share of one node; one locality per node, each with its own share, is the next step.
+On the card's nodes (2026-12-20, the riscv64 build, as root): the localities ran on the nodes alone, not yet started from the host. With `--tensix=card,always`, about 56 of the 140 kernel calls ran on Tensix cores, and all 30 answers were right, as on the CPUs. Four programs, one on each node, each with its own `--tensix-node`, ran at the same time. Started localities on one node share its four cores: whoever has a core keeps it while the others run on the CPUs. Without Tensix cores, `--tensix=off` has to be given on the nodes, as `card` is the default there.
+
+One Tensix core against one X280 core of the same node, for the rod (`tests/tensix/rod_crossover --card`, 2000 steps):
+
+| points | Tensix core | cycles a point and step | X280 core | Tensix / X280 |
+|---|---|---|---|---|
+| 21 | 0.78 ms | 15.8 | 0.23 ms | 3.4 |
+| 64 | 2.06 ms | 13.2 | 1.29 ms | 1.6 |
+| 256 | 7.76 ms | 12.2 | 5.05 ms | 1.5 |
+| 512 | 15.36 ms | 12.0 | 10.06 ms | 1.5 |
+
+So one scalar Tensix core doesn't pay off for the rod: a gain needs several cores for one rod, or their vector unit.
+
+Not yet: all started localities get the same `--tensix-node`, so with localities on several nodes they all use the share of one node. One locality per node, each with its own share, is the next step.
 
 In Debug builds with one locality, add `--hpx:expect-connecting-localities` if agents are moved or parked: HPX asserts that networking is on when a migrated object is called.
 
