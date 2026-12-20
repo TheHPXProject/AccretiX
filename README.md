@@ -185,7 +185,7 @@ hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localit
 
 Every agent is created on the host, which manages its name, and migrates to its locality, also to and from started localities. If the destination of a migration is lost, the agent stays where it was; if the locality an agent lives on is lost, the hub's call fails, and a new agent continues from the agent's last step. A locality that supervision suspects of being lost takes no new agents. A locality that leaves takes no new agents. Its agents are parked in a component storage on the host after their current step, and come back on another locality; once none is left, the locality is asked to leave. A started locality ends by itself, with exit code 69, once its supervision finds the program on the host gone, and if it hasn't managed to leave after 5 s: now and then, HPX's `disconnect` doesn't return. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
 
-On the card, the program runs on the host, and starts the localities on the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them. The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
+On the card, the program runs on the host, and starts the localities on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) has what the card needs for this: Linux on its four nodes, the host in their network, and HPX built for the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them. The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
 
 ```
 Host tt-bh0
@@ -240,7 +240,7 @@ hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
     --tensix=card --tensix-node=0
 ```
 
-The program on the nodes reaches the Tensix cores through `/dev/mem` and windows 216 to 223 of the node's L2CPU, which the card's Linux leaves free; it needs the right to open `/dev/mem`. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
+The program on the nodes reaches the Tensix cores through `/dev/mem` and windows 216 to 223 of the node's L2CPU, so it has to run as root on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) sets up the card and lists which windows are taken. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
 
 Not yet: this hasn't run on a card. All started localities get the same `--tensix-node`, so with localities on several nodes they all use the share of one node; one locality per node, each with its own share, is the next step.
 
@@ -260,7 +260,7 @@ What is needed besides this repository, with the versions this branch is built a
 | [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `33a87dc` or later, as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.4.0) | 8.4.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
-| a Tenstorrent Blackhole p150a card with Linux on its four RISC-V nodes, reached with ssh through ports of the host (see above), with windows 216 to 223 of each node free | | runs on the card |
+| a Tenstorrent Blackhole p150a card, set up with [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup): Tenstorrent's kernel driver on the host, Linux on the four RISC-V nodes (tt-bh-linux with its patches), the host in the nodes' network, HPX for the nodes, sfpi and ttsim, and optionally the kernel module `bh_nodes` on the nodes | tt-kmd 2.12.0, tt-bh-linux `9f9597d` (release v0.11) | runs on the card |
 
 The tests run without a card. The CI image `ghcr.io/thehpxproject/hpx-tensix` has HPX with the modules, sfpi and ttsim; it is built from hpx-blackhole-modules and HPX master, so it can build this branch only once the pull requests above are merged.
 
