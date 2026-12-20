@@ -13,7 +13,8 @@
 //
 // This file is compiled twice: for the CPUs, where the tools call the kernels
 // below, and for the Tensix cores, where the program of AccretiX runs them
-// (see add_hpx_tensix_program in src/CMakeLists.txt). So it is plain C++ that
+// (see add_hpx_tensix_program in src/CMakeLists.txt, which makes the program
+// of the kernel list at the end of this file). So it is plain C++ that
 // a Tensix core can run: no library, no global data, no division of floating
 // point numbers (the Tensix cores have no instruction for it), and arguments
 // and results of 4 bytes each.
@@ -28,6 +29,14 @@
 // degrees, and the questions accept 0.01.
 
 #pragma once
+
+// The kernel list (HPX_TENSIX_KERNELS) needs HPX's module async_tensix, which
+// a build without Tensix cores doesn't have. Its header is plain C++, so the
+// program for the Tensix cores includes it too.
+#if __has_include(<hpx/async_tensix/kernel/kernel_list.hpp>)
+#include <hpx/async_tensix/kernel/kernel_list.hpp>
+#define ACCRETIX_HAVE_KERNEL_LIST
+#endif
 
 #include <cstdint>
 
@@ -160,4 +169,14 @@ namespace agents {
     // The kernels of the tools, on the rod of the questions
     using value_at = basic_value_at<rod_points>;
     using first_step = basic_first_step<rod_points>;
+
+#if defined(ACCRETIX_HAVE_KERNEL_LIST)
+    // The kernels that the program for the Tensix cores serves, and that
+    // tensix_executor accepts for this namespace: the tools' two, and value_at
+    // on larger rods, for tests/tensix/rod_crossover.cpp. One list for the
+    // namespace, so one program: tensix_executor refuses a kernel of agents
+    // that isn't in it, at compile time.
+    HPX_TENSIX_KERNELS(value_at, first_step, basic_value_at<64>,
+        basic_value_at<256>, basic_value_at<max_rod_points>);
+#endif
 }    // namespace agents

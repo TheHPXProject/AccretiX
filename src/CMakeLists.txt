@@ -43,11 +43,12 @@ if(ACCRETIX_WITH_TENSIX)
     target_compile_options(accretix_tensix PUBLIC -ffp-contract=off)
   endif()
 
-  # the program accretix_kernels() of accretix_kernels.hpp
+  # the program accretix_kernels() of accretix_kernels.hpp, made of the kernel
+  # list of namespace agents in the header (HPX_TENSIX_KERNELS)
   add_hpx_tensix_program(
     accretix_kernels
     HEADER tools/simulation.hpp
-    CALL agents::value_at agents::first_step
+    NAMESPACE agents
     TARGET accretix_tensix
   )
 

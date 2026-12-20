@@ -9,20 +9,12 @@
 # started directly.
 
 # rod_crossover: from which size of the rod on a Tensix core is faster than the
-# CPU, with the kernels on larger rods in a program of their own. Built also
-# without ttsim: on the nodes of a card it measures with --card.
+# CPU, with the kernels on larger rods, which are in AccretiX's program (the
+# kernel list of simulation.hpp). Built also without ttsim: on the nodes of a
+# card it measures with --card.
 add_executable(rod_crossover rod_crossover.cpp)
 target_link_libraries(rod_crossover PRIVATE accretix_tensix)
 target_compile_options(rod_crossover PRIVATE -Wall -Wextra)
-
-add_hpx_tensix_program(
-  rod_crossover_kernels
-  HEADER ${PROJECT_SOURCE_DIR}/src/tools/simulation.hpp
-  CALL agents::basic_value_at<agents::rod_points> agents::basic_value_at<64>
-       agents::basic_value_at<256>
-       agents::basic_value_at<agents::max_rod_points>
-  TARGET rod_crossover
-)
 
 if(NOT HPX_TENSIX_TTSIM_LIBRARY)
   message(STATUS "AccretiX: no ttsim, the Tensix tests are left out")
