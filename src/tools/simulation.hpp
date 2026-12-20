@@ -33,9 +33,13 @@
 
 namespace agents {
 
-    // The size of the simulation
+    // The size of the simulation that the tools use
     inline constexpr std::uint32_t rod_points = 21;
     inline constexpr std::uint32_t rod_steps = 2000;
+
+    // The most points of a rod on a Tensix core: two arrays of floats on the
+    // stack of its program, 8 KB, which the program's own frames share
+    inline constexpr std::uint32_t max_rod_points = 512;
 
     // What the result of a simulation depends on
     struct rod
@@ -52,16 +56,25 @@ namespace agents {
     //
     // Always gives the same result for the same rod. Agents rely on that when
     // they move: the new locality can calculate the temperatures again.
-    template <typename Visit>
+    //
+    // Points is the size of the rod: rod_points for the tools, more to find
+    // out from which size on the Tensix cores are faster than the CPUs (see
+    // tests/tensix/rod_crossover.cpp). The operations on each point are the
+    // same for every size.
+    template <std::uint32_t Points = rod_points, typename Visit>
     void simulate(rod const& r, Visit&& visit)
     {
+        static_assert(Points >= 3 && Points <= max_rod_points,
+            "a rod has both ends and a point between them, and fits on the "
+            "stack of a Tensix core");
+
         // how fast the heat spreads, the method is stable up to 0.5
         constexpr float k = 0.25f;
-        constexpr std::uint32_t last = rod_points - 1;
+        constexpr std::uint32_t last = Points - 1;
 
         // the given temperatures: both ends at all steps, the rest at step 0
-        float u[rod_points];
-        float next[rod_points];
+        float u[Points];
+        float next[Points];
         u[0] = next[0] = r.left;
         u[last] = next[last] = r.right;
         for (std::uint32_t i = 1; i != last; ++i)
@@ -88,17 +101,19 @@ namespace agents {
     // their arguments, as HPX's tensix_executor runs them on a Tensix core;
     // on the CPUs they are called directly.
 
-    // The temperature of a point at a step, for read_value
-    struct value_at
+    // The temperature of a point at a step, for read_value, on a rod of
+    // Points points
+    template <std::uint32_t Points>
+    struct basic_value_at
     {
         rod r;
-        std::uint32_t point;    // less than rod_points
+        std::uint32_t point;    // less than Points
         std::uint32_t step;     // at most rod_steps
 
         float operator()() const
         {
             float result = 0.0f;
-            simulate(r, [&](std::uint32_t const n, float const* u) {
+            simulate<Points>(r, [&](std::uint32_t const n, float const* u) {
                 if (n != step)
                     return false;
                 result = u[point];
@@ -116,18 +131,19 @@ namespace agents {
     };
 
     // The first step at which a point has reached a temperature, from below or
-    // from above, for find_step
-    struct first_step
+    // from above, for find_step, on a rod of Points points
+    template <std::uint32_t Points>
+    struct basic_first_step
     {
         rod r;
-        std::uint32_t point;    // less than rod_points
+        std::uint32_t point;    // less than Points
         float temperature;
 
         found_step operator()() const
         {
             found_step result{0, 0};
             bool rising = false;
-            simulate(r, [&](std::uint32_t const n, float const* u) {
+            simulate<Points>(r, [&](std::uint32_t const n, float const* u) {
                 if (n == 0)
                     rising = u[point] <= temperature;
                 if (rising ? u[point] >= temperature : u[point] <= temperature)
@@ -140,4 +156,8 @@ namespace agents {
             return result;
         }
     };
+
+    // The kernels of the tools, on the rod of the questions
+    using value_at = basic_value_at<rod_points>;
+    using first_step = basic_first_step<rod_points>;
 }    // namespace agents
