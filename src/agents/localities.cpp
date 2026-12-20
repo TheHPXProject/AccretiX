@@ -242,6 +242,12 @@ namespace agents {
 
             // shared by the copies of this entry
             std::shared_ptr<occupancy> occupied = std::make_shared<occupancy>();
+
+            // What the hub's join of the locality returned (see start()). The
+            // hub leaves it again once the locality is gone (see leave() and
+            // the destructor): each join holds a reference to the locality's
+            // entry in the hub's registry, which only a leave releases.
+            hpx::supervision::joined_peer joined;
         };
 
         // Waits until the process of a locality has ended, and ends it if it
@@ -286,12 +292,12 @@ namespace agents {
       : data_(std::make_shared<data>(std::move(options)))
     {
         // There are no other localities yet, so this finds nobody to join.
-        // Each locality started later announces itself here once its own
-        // supervision runs, and auto_join lets this locality join it then,
-        // in the background (see start()).
+        // The hub joins each locality it starts later itself, once that
+        // locality's supervision runs (see start()), and leaves it again
+        // once it is gone. So it joins nobody else, and nobody it doesn't
+        // know of: no auto_join.
         detail::set_detection_time(data_->options.detect);
-        data_->registry = hpx::supervision::init(hpx::launch::sync,
-            hpx::supervision::init_params{.auto_join = true});
+        data_->registry = hpx::supervision::init(hpx::launch::sync);
     }
 
     localities::~localities()
@@ -343,6 +349,16 @@ namespace agents {
         // Supervision ends here, so wait for the clean-ups it has started
         for (started_locality const& s : started)
             s.on_gone->cleaned.wait();
+
+        // Leave the joins of start() that leave() hasn't left already. The
+        // localities are gone by now, so most of them are evicted, and there
+        // is nothing to release for those; the others are released here.
+        // Errors are ignored: nothing depends on them anymore.
+        for (started_locality const& s : started)
+        {
+            if (!s.occupied->leaving)
+                d->registry.leave(s.id, s.joined).wait();
+        }
 
         hpx::supervision::finalize();
     }
@@ -428,22 +444,27 @@ namespace agents {
                 host.empty() ? "this machine" : host);
         }
 
-        // Wait until the supervision here has joined it. The new locality
-        // announces itself once its own supervision runs
-        // (run_started_locality), and this locality joins it then, see the
-        // constructor. It doesn't matter whether that has happened already:
-        // when_joined() remembers the joins.
-        hpx::future<hpx::supervision::joined_peer> joined =
-            d->registry.when_joined(id);
-        if (joined.wait_until(deadline) != hpx::future_status::ready ||
-            joined.has_exception())
+        // Join the new locality. Its supervision may not run yet: it starts
+        // in run_started_locality(), after the locality has connected.
+        // discover_and_join() waits until the name of its registry is known
+        // (within the first half of the remaining time), and joins it then.
+        // A locality that hasn't been joined in time isn't returned; a join
+        // that completes later is left again by discover_and_join() itself.
+        auto const remaining = deadline - std::chrono::steady_clock::now();
+        std::vector<hpx::supervision::discovered_peer> const discovered =
+            hpx::supervision::discover_and_join(d->registry,
+                hpx::supervision::discovery_policy::only({id}),
+                hpx::chrono::steady_duration(remaining));
+        if (discovered.empty())
         {
             HPX_THROW_EXCEPTION(hpx::error::network_error,
                 "agents::localities::start",
-                "the new locality {} hasn't joined within {} s", id,
+                "the new locality {} hasn't been joined within {} s", id,
                 options.start_timeout.count());
         }
-        std::uint64_t const join_epoch = joined.get().join_epoch;
+        hpx::supervision::joined_peer const joined =
+            discovered.front().joined();
+        std::uint64_t const join_epoch = joined.join_epoch;
 
         // Supervision mirrors the state of the joined locality here. Once
         // it has ended, or doesn't answer any more, the promise is set.
@@ -492,7 +513,10 @@ namespace agents {
 
         {
             std::lock_guard<hpx::mutex> l(d->mtx);
-            d->started.push_back(started_locality{id, std::move(child), gone});
+            d->started.push_back(started_locality{.id = id,
+                .child = std::move(child),
+                .on_gone = gone,
+                .joined = joined});
         }
         return id;
     }
@@ -650,7 +674,7 @@ namespace agents {
             found = *it;
         }
 
-        return hpx::async([s = *std::move(found),
+        return hpx::async([s = *std::move(found), registry = d->registry,
                               timeout = d->options.leave_timeout]() mutable {
             // Wait until the agents there have moved away. If the locality
             // is gone meanwhile, there is nothing left to do.
@@ -675,6 +699,12 @@ namespace agents {
             // removed it already.
             s.on_gone->set_gone(s.id);
             s.on_gone->clean_up(s.id);
+
+            // Leave the join of start() only now: until the locality is gone,
+            // the hub's observer has to learn of its end. A locality that
+            // has ended or was lost is evicted already, then there is nothing
+            // to release. Errors are ignored, as above.
+            registry.leave(s.id, s.joined).wait();
         });
     }
 
@@ -702,7 +732,7 @@ namespace agents {
         // Start the supervision here. It joins only the hub: this locality
         // needs nobody else, and looking for the other started localities
         // could find one that is just leaving. Once this has started, the hub
-        // learns of it and joins this locality in turn (see
+        // finds the name of its registry and joins this locality in turn (see
         // localities::start).
         detail::set_detection_time(detect);
         hpx::supervision::registry const registry =
