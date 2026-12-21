@@ -25,6 +25,12 @@
 #include <utility>
 #include <vector>
 
+HPX_REGISTER_COMPONENT(
+    hpx::components::component<agents::server::hub>, agents_hub)
+HPX_REGISTER_ACTION(agents::server::hub::ask_action, agents_hub_ask_action)
+HPX_REGISTER_ACTION(
+    agents::server::hub::finish_action, agents_hub_finish_action)
+
 namespace agents {
 
     namespace {
@@ -361,9 +367,9 @@ namespace agents {
     }    // namespace
 
     // What a hub consists of
-    struct hub::state
+    struct server::hub::state
     {
-        state(model const& m, hub_options const& options)
+        state(agents::model const& m, hub_options const& options)
           : m(m)
           , options(options)
           , storage(hpx::find_here())
@@ -371,7 +377,7 @@ namespace agents {
         {
         }
 
-        model const m;
+        agents::model const m;
         hub_options const options;
 
         // where parked agents are kept
@@ -390,31 +396,24 @@ namespace agents {
         bool finished = false;
     };
 
-    hub::hub(model const& m, hub_options const& options)
+    server::hub::hub() = default;
+
+    server::hub::hub(agents::model const& m, hub_options const& options)
       : state_(std::make_shared<state>(m, options))
     {
     }
 
-    hub::~hub()
-    {
-        try
-        {
-            finish();
-        }
-        catch (...)
-        {
-            // Whoever wants to know calls finish()
-        }
-    }
+    server::hub::~hub() = default;
 
-    hpx::future<outcome> hub::ask(std::string question, agent_kind kind)
+    hpx::future<outcome> server::hub::ask(std::string question, agent_kind kind)
     {
         {
             std::lock_guard<hpx::mutex> l(state_->mtx);
             if (state_->finished)
             {
                 HPX_THROW_EXCEPTION(hpx::error::invalid_status,
-                    "agents::hub::ask", "the hub takes no more questions");
+                    "agents::server::hub::ask",
+                    "the hub takes no more questions");
             }
             ++state_->open;
         }
@@ -447,12 +446,7 @@ namespace agents {
             });
     }
 
-    hpx::future<outcome> hub::ask(std::string question)
-    {
-        return ask(std::move(question), state_->options.kind);
-    }
-
-    void hub::finish()
+    void server::hub::finish()
     {
         {
             std::unique_lock<hpx::mutex> l(state_->mtx);
@@ -472,20 +466,31 @@ namespace agents {
             f.get();
     }
 
-    std::vector<outcome> answer_questions(
-        std::vector<std::string> const& questions, model const& m,
-        hub_options const& options)
+    hub create_hub(model const& m, hub_options const& options)
     {
-        hub h(m, options);
+        // local_new doesn't serialize the arguments: the options have a pointer
+        return hpx::local_new<hub>(m, options);
+    }
+
+    std::vector<outcome> answer_questions(
+        std::vector<std::string> const& questions, agent_kind const& kind,
+        model const& m, hub_options const& options)
+    {
+        hub const h = create_hub(m, options);
 
         std::vector<hpx::future<outcome>> answers;
         answers.reserve(questions.size());
         for (std::string const& question : questions)
-            answers.push_back(h.ask(question));
+            answers.push_back(h.ask(question, kind));
 
-        // Wait for everything before looking for errors. An error of a
-        // locality, for instance one that doesn't start, ends the program.
-        h.finish();
+        // The hub takes no question once it finishes, so wait for the answers
+        // before. Don't look for errors yet: the options have to exist until
+        // the hub has finished.
+        hpx::wait_all(answers);
+
+        // An error of a locality, for instance one that doesn't start, ends the
+        // program.
+        h.finish().get();
 
         std::vector<outcome> outcomes;
         outcomes.reserve(answers.size());

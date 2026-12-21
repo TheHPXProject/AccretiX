@@ -41,6 +41,17 @@ namespace {
             std::abs(o.history.answer() - right) <= 0.01;
     }
 
+    // Runs on another locality, and stands for an agent that asks the hub
+    bool ask_from_here(hpx::id_type const& hub)
+    {
+        return is_right(agents::hub(hub).ask(question).get());
+    }
+}    // namespace
+
+HPX_PLAIN_ACTION(ask_from_here, ask_from_here_action)
+
+namespace {
+
     agents::model new_model(std::int64_t think_us = 0)
     {
         return hpx::new_<agents::model>(
@@ -52,30 +63,31 @@ namespace {
     void test_clients()
     {
         agents::hub_options options;
-        options.kind = agents::rod_definition().kind();
         options.agents = 3;
         options.move_every = 2;
-        agents::hub hub(new_model(100), options);
+        agents::hub const hub = agents::create_hub(new_model(100), options);
+        agents::agent_kind const kind = agents::rod_definition().kind();
 
         std::vector<hpx::future<std::size_t>> clients;
         for (std::size_t i = 0; i != 8; ++i)
         {
-            clients.push_back(hpx::async([&hub]() {
+            clients.push_back(hpx::async([hub, kind]() {
                 std::size_t n = 0;
                 for (std::size_t q = 0; q != 5; ++q)
-                    n += is_right(hub.ask(question).get()) ? 1 : 0;
+                    n += is_right(hub.ask(question, kind).get()) ? 1 : 0;
                 return n;
             }));
         }
         for (auto& c : clients)
             HPX_TEST_EQ(c.get(), std::size_t(5));
-        hub.finish();
+        hub.finish().get();
     }
 
     // The kind of the agent comes with the question, or the model decides
     void test_kinds()
     {
-        agents::hub hub(new_model(), agents::hub_options{});
+        agents::hub const hub =
+            agents::create_hub(new_model(), agents::hub_options{});
 
         agents::agent_kind const rod_kind = agents::rod_definition().kind();
         agents::outcome const chosen = hub.ask(question, rod_kind).get();
@@ -91,6 +103,7 @@ namespace {
         agents::outcome const unknown = hub.ask("Hello?", rod_kind).get();
         HPX_TEST(!is_right(unknown));
         HPX_TEST(is_right(hub.ask(question).get()));
+        hub.finish().get();
     }
 
     // finish() waits for the answers, but not for whoever holds the futures,
@@ -98,38 +111,56 @@ namespace {
     void test_finish()
     {
         agents::hub_options options;
-        options.kind = agents::rod_definition().kind();
         options.agents = 2;
         agents::model const m = new_model(1000);
-        agents::hub hub(m, options);
+        agents::hub const hub = agents::create_hub(m, options);
+        agents::agent_kind const kind = agents::rod_definition().kind();
 
         std::vector<hpx::future<agents::outcome>> held;
         for (std::size_t i = 0; i != 4; ++i)
         {
-            held.push_back(hub.ask(question));
-            hub.ask(question);    // nobody waits for this one
+            held.push_back(hub.ask(question, kind));
+            // nobody waits for this one
+            hub.ask(question, kind);
         }
-        hub.finish();
 
-        // All eight were answered, with three requests each: the simulation,
-        // the value, and the answer
-        HPX_TEST_EQ(m.get_requests(), std::size_t(8 * 3));
+        // The questions may still be on their way to the hub, which takes none
+        // after finish(). So wait until each has made all its requests to the
+        // model: the simulation, the value, and the answer.
+        while (m.get_requests() != 8 * 3)
+            hpx::this_thread::yield();
+        hub.finish().get();
+
         for (auto& f : held)
             HPX_TEST(is_right(f.get()));
 
-        HPX_TEST_THROW(hub.ask(question), hpx::exception);
-        hub.finish();    // does nothing more
+        HPX_TEST_THROW(hub.ask(question, kind).get(), hpx::exception);
+        hub.finish().get();    // does nothing more
     }
 
     // The future can live longer than the hub
     void test_destroyed()
     {
-        agents::hub_options options;
-        options.kind = agents::rod_definition().kind();
-        auto hub = std::make_unique<agents::hub>(new_model(1000), options);
-        hpx::future<agents::outcome> f = hub->ask(question);
-        hub.reset();
+        agents::hub hub =
+            agents::create_hub(new_model(1000), agents::hub_options{});
+        hpx::future<agents::outcome> f =
+            hub.ask(question, agents::rod_definition().kind());
+        hub = agents::hub();
         HPX_TEST(is_right(f.get()));
+    }
+
+    // Asks the hub from another locality
+    void test_remote()
+    {
+        agents::hub const hub =
+            agents::create_hub(new_model(), agents::hub_options{});
+        for (hpx::id_type const& where : hpx::find_remote_localities())
+        {
+            hpx::future<bool> f =
+                hpx::async(ask_from_here_action(), where, hub.get_id());
+            HPX_TEST(f.get());
+        }
+        hub.finish().get();
     }
 }    // namespace
 
@@ -139,5 +170,6 @@ int main()
     test_kinds();
     test_finish();
     test_destroyed();
+    test_remote();
     return hpx::util::report_errors();
 }
