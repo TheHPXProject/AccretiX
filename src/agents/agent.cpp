@@ -53,7 +53,7 @@ namespace agents {
 
                 // Act. The tool runs here, where the agent lives, and its
                 // kernel on a Tensix core of this locality if it has one.
-                step s = run_tool(d, conversation_, std::move(call), kernels_);
+                step s = run_tool(d, conversation_, std::move(call), services_);
 
                 // Remember, also where it was done.
                 s.locality = hpx::get_locality_id();
@@ -78,7 +78,7 @@ namespace agents {
         {
             std::lock_guard<hpx::mutex> step_lock(step_mtx_);
             stopped_ = true;
-            kernels_ = kernel_runner();
+            services_ = services();
         }
     }    // namespace server
 

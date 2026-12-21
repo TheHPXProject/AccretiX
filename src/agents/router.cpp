@@ -6,7 +6,7 @@
 
 #include "agents/router.hpp"
 
-#include "tools/tools.hpp"
+#include "agents/services.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -45,7 +45,7 @@ namespace agents {
                 [](definition const* d, std::string const& name) {
                     // the call is the decision, there is nothing to run
                     return tool{name.c_str(), d->description, {}, "result", -1,
-                        [](conversation const&, step&, kernel_runner&) {}};
+                        [](conversation const&, step&, services&) {}};
                 });
             return tools;
         }
@@ -68,9 +68,9 @@ namespace agents {
     {
         definition const& router = router_definition();
         conversation c{router.kind(), question, {}};
-        kernel_runner kernels;    // not used by the tools
+        services available;    // not used by the tools
         while (get_decision(c) == nullptr && c.steps.size() != max_tries)
-            c.steps.push_back(run_tool(router, c, ask(c), kernels));
+            c.steps.push_back(run_tool(router, c, ask(c), available));
         return c;
     }
 

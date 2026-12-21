@@ -44,7 +44,7 @@ namespace agents {
     {
         return {"answer", "Gives the final answer to the question.",
             {{"value", "number", "the answer"}}, "value", -1,
-            [](conversation const&, step& s, kernel_runner&) {
+            [](conversation const&, step& s, services&) {
                 s.result = s.call.arguments[0];
             }};
     }
@@ -53,7 +53,7 @@ namespace agents {
     std::vector<definition const*> const& all_definitions()
     {
         static std::vector<definition const*> const all = {
-            &rod_definition(), &plate_definition()};
+            &rod_definition(), &plate_definition(), &coordinator_definition()};
         return all;
     }
 
@@ -87,7 +87,7 @@ namespace agents {
     }
 
     step run_tool(definition const& d, conversation const& c, tool_call call,
-        kernel_runner& kernels)
+        services& available)
     {
         step s;
         s.call = std::move(call);
@@ -127,7 +127,7 @@ namespace agents {
             return s;
         }
 
-        t->run(c, s, kernels);
+        t->run(c, s, available);
         return s;
     }
 }    // namespace agents

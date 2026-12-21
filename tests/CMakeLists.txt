@@ -62,6 +62,16 @@ target_compile_options(definition_test PRIVATE -Wall -Wextra)
 
 add_test(NAME definitions COMMAND definition_test --hpx:threads=1)
 
+# The agent that asks others, without a hub
+add_executable(coordinator_test coordinator_test.cpp ${accretix_agent})
+target_include_directories(coordinator_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(coordinator_test PRIVATE HPX::hpx)
+target_compile_options(coordinator_test PRIVATE -Wall -Wextra)
+add_test(NAME coordinator
+         COMMAND coordinator_test --hpx:threads=2
+                 --questions=${PROJECT_SOURCE_DIR}/questions/both.txt
+)
+
 # What all agents have in common, with an agent and the scripted model
 add_executable(agent_base_test agent_base_test.cpp ${accretix_agent})
 

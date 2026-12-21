@@ -39,8 +39,8 @@ endforeach()
 # the plate's tools answer the questions about it
 add_executable(
   plate_tools_test
-  plate_tools_test.cpp "${PROJECT_SOURCE_DIR}/src/model/plate_script.cpp"
-  ${accretix_definitions}
+  plate_tools_test.cpp "${PROJECT_SOURCE_DIR}/src/model/find_numbers.cpp"
+  "${PROJECT_SOURCE_DIR}/src/model/plate_script.cpp" ${accretix_definitions}
 )
 target_link_libraries(plate_tools_test PRIVATE accretix_tensix)
 target_compile_options(plate_tools_test PRIVATE -Wall -Wextra)

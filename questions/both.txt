@@ -1,0 +1,26 @@
+# question | right answer | accepted error | kind of agent
+# The comment before each has the right answers for the rod and the plate.
+# 44.6649 39.4926
+A rod has points 0 to 20. The left end has 80 degrees, the right end 50, and the rest starts at 0. A plate has 16 x 16 points, in rows and columns from 0 to 15. The upper edge has 0 degrees, the lower edge 40, the left edge 100 and the right edge 30, and the rest starts at 0. After 180 steps, how many degrees warmer is point 18 of the rod than row 5, column 6 of the plate? | 5.17231 | 0.01 | coordinator
+# 88.1886 20.0915
+A rod has points 0 to 20. The left end has 100 degrees, the right end 80, and the rest starts at 20. A plate has 32 x 32 points, in rows and columns from 0 to 31. The upper edge has 70 degrees, the lower edge 0, the left edge 30 and the right edge 20, and the rest starts at 0. After 360 steps, how many degrees warmer is point 5 of the rod than row 16, column 29 of the plate? | 68.097 | 0.01 | coordinator
+# 55.1948 49.0613
+A rod has points 0 to 20. The left end has 10 degrees, the right end 100, and the rest starts at 20. A plate has 16 x 16 points, in rows and columns from 0 to 15. The upper edge has 60 degrees, the lower edge 90, the left edge 0 and the right edge 50, and the rest starts at 0. After 180 steps, how many degrees warmer is point 13 of the rod than row 7, column 8 of the plate? | 6.13355 | 0.01 | coordinator
+# 76.9481 25.8497
+A rod has points 0 to 20. The left end has 90 degrees, the right end 50, and the rest starts at 0. A plate has 32 x 32 points, in rows and columns from 0 to 31. The upper edge has 30 degrees, the lower edge 60, the left edge 0 and the right edge 20, and the rest starts at 0. After 490 steps, how many degrees warmer is point 5 of the rod than row 17, column 23 of the plate? | 51.0984 | 0.01 | coordinator
+# 59.3975 31.4771
+A rod has points 0 to 20. The left end has 70 degrees, the right end 20, and the rest starts at 20. A plate has 16 x 16 points, in rows and columns from 0 to 15. The upper edge has 10 degrees, the lower edge 40, the left edge 60 and the right edge 70, and the rest starts at 20. How many degrees warmer is point 2 of the rod after 110 steps than row 3, column 11 of the plate after 60 steps? | 27.9204 | 0.01 | coordinator
+# 64.097 19.8926
+A rod has points 0 to 20. The left end has 20 degrees, the right end 80, and the rest starts at 20. A plate has 32 x 32 points, in rows and columns from 0 to 31. The upper edge has 40 degrees, the lower edge 70, the left edge 60 and the right edge 0, and the rest starts at 0. How many degrees warmer is point 15 of the rod after 550 steps than row 5, column 7 of the plate after 50 steps? | 44.2044 | 0.01 | coordinator
+# 68.4633 35.3556
+A rod has points 0 to 20. The left end has 40 degrees, the right end 90, and the rest starts at 20. A plate has 16 x 16 points, in rows and columns from 0 to 15. The upper edge has 50 degrees, the lower edge 0, the left edge 30 and the right edge 80, and the rest starts at 0. How many degrees warmer is point 17 of the rod after 110 steps than row 3, column 2 of the plate after 90 steps? | 33.1077 | 0.01 | coordinator
+# 54.7675 27.3848
+A rod has points 0 to 20. The left end has 20 degrees, the right end 80, and the rest starts at 0. A plate has 32 x 32 points, in rows and columns from 0 to 31. The upper edge has 60 degrees, the lower edge 30, the left edge 80 and the right edge 10, and the rest starts at 20. How many degrees warmer is point 13 of the rod after 420 steps than row 18, column 15 of the plate after 160 steps? | 27.3827 | 0.01 | coordinator
+# 152 77
+A rod has points 0 to 20. The left end has 10 degrees, the right end 90, and the rest starts at 20. A plate has 16 x 16 points, in rows and columns from 0 to 15. The upper edge has 20 degrees, the lower edge 50, the left edge 40 and the right edge 80, and the rest starts at 0. How many steps later does the middle of the rod reach 35 degrees than row 9, column 7 of the plate? | 75 | 0 | coordinator
+# 242 50
+A rod has points 0 to 20. The left end has 70 degrees, the right end 40, and the rest starts at 20. A plate has 32 x 32 points, in rows and columns from 0 to 31. The upper edge has 20 degrees, the lower edge 80, the left edge 80 and the right edge 30, and the rest starts at 0. How many steps later does the middle of the rod reach 45 degrees than row 28, column 23 of the plate? | 192 | 0 | coordinator
+# 152 63
+A rod has points 0 to 20. The left end has 60 degrees, the right end 80, and the rest starts at 20. A plate has 16 x 16 points, in rows and columns from 0 to 15. The upper edge has 20 degrees, the lower edge 90, the left edge 70 and the right edge 70, and the rest starts at 0. How many steps later does the middle of the rod reach 45 degrees than row 9, column 9 of the plate? | 89 | 0 | coordinator
+# 137 45
+A rod has points 0 to 20. The left end has 70 degrees, the right end 40, and the rest starts at 0. A plate has 32 x 32 points, in rows and columns from 0 to 31. The upper edge has 70 degrees, the lower edge 90, the left edge 50 and the right edge 70, and the rest starts at 20. How many steps later does the middle of the rod reach 25 degrees than row 8, column 11 of the plate? | 92 | 0 | coordinator

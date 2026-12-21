@@ -48,8 +48,8 @@ namespace {
     // what the agent does with a call of the model
     step run(conversation const& c, tool_call const& call)
     {
-        kernel_runner kernels;
-        return run_tool(plate_definition(), c, call, kernels);
+        services available;
+        return run_tool(plate_definition(), c, call, available);
     }
 
     struct task
