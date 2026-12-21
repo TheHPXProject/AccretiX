@@ -71,6 +71,16 @@ if(ACCRETIX_WITH_LLAMA)
         OFF
         CACHE BOOL "" FORCE
     )
+    # llama.cpp's compute threads are HPX threads: they share the cores with the
+    # agents instead of competing with them
+    set(GGML_OPENMP
+        OFF
+        CACHE BOOL "" FORCE
+    )
+    set(GGML_HPX
+        ON
+        CACHE BOOL "" FORCE
+    )
 
     add_subdirectory("${LLAMA_CPP_DIR}" llama.cpp EXCLUDE_FROM_ALL)
   endif()
