@@ -273,7 +273,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
     // is lost
     hpx::chrono::high_resolution_timer const timer;
     std::vector<agents::outcome> outcomes;
-    std::size_t requests = 0, hubs = 1;
+    std::size_t requests = 0, hubs = 1, released = 0;
     if (hub_locality)
     {
         agents::answers_apart a = agents::answer_questions_apart(questions,
@@ -282,6 +282,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
         outcomes = std::move(a.outcomes);
         requests = a.requests;
         hubs = a.hubs;
+        released = a.released;
     }
     else
     {
@@ -349,7 +350,16 @@ int hpx_main(hpx::program_options::variables_map& vm)
         std::printf(" %u: %zu", locality, n);
     std::printf("\n");
     if (hub_locality)
-        std::printf("hubs started: %zu\n", hubs);
+    {
+        std::printf("hubs started: %zu, agents of lost hubs released: %zu\n",
+            hubs, released);
+    }
+
+    // Locality 0 holds the references to all agents (see agent_names). Once
+    // the hubs have finished, none may be left, otherwise agents live on.
+    std::size_t const names_left = agents::count_agent_names();
+    if (names_left != 0)
+        std::printf("names of agents left: %zu\n", names_left);
     for (auto const& [reason, n] : reasons)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
 
@@ -383,7 +393,10 @@ int hpx_main(hpx::program_options::variables_map& vm)
     bool const hubs_ok = vm["kill-hub-after"].as<std::size_t>() == 0 || hubs > 1;
     if (!hubs_ok)
         std::printf("the hub's locality was to be killed, but wasn't\n");
-    return right == tasks.size() && kinds_ok && kernels_ok && hubs_ok ? 0 : 1;
+    return right == tasks.size() && kinds_ok && kernels_ok && hubs_ok &&
+            names_left == 0 ?
+        0 :
+        1;
 }
 
 int main(int argc, char* argv[])
@@ -461,6 +474,13 @@ int main(int argc, char* argv[])
 
     hpx::init_params params;
     params.desc_cmdline = desc;
+
+    // AGAS collects up to 4096 changes of reference counts by default before
+    // it sends them, so a released agent may live on for long. With 1, an
+    // agent that nobody refers to ends at once, wherever it is. It holds a
+    // Tensix core, and a hub releases its agents as soon as their questions
+    // are answered.
+    params.cfg = {"hpx.agas.max_pending_refcnt_requests!=1"};
 
 #if defined(ACCRETIX_HAVE_TENSIX)
     // Every locality sets up its pool of Tensix cores when it starts, also

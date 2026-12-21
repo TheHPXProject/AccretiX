@@ -17,8 +17,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <functional>
 #include <map>
@@ -121,15 +123,25 @@ namespace agents {
         // its name. Locality 0 runs as long as the application, the hub's
         // locality may be lost. So the agents and their names outlive the hub,
         // and no code of the agent runs on locality 0.
+        //
+        // Locality 0 holds the only reference to it, under the given name
+        // (see agent_names), and the hub gets an unmanaged id. An agent the
+        // name referred to before, one that was lost, is released.
         placed_agent create(conversation const& c, model const& m,
-            hpx::id_type const& hub, hub_options const& options)
+            hpx::id_type const& hub, std::string const& name,
+            hub_options const& options)
         {
             hpx::id_type const where = next_place(options);
-            return placed(
-                hpx::new_<agent>(hpx::named_target(where,
-                                     hpx::find_root_locality()),
-                    c, m.get_id(), hub),
-                where, options);
+            agent const a = hpx::new_<agent>(
+                hpx::named_target(where, hpx::find_root_locality()), c,
+                m.get_id(), hub);
+
+            hpx::error_code ec(hpx::throwmode::lightweight);
+            hpx::agas::unregister_name(hpx::launch::sync, name, ec);
+            hpx::agas::register_name(hpx::launch::sync, name, a.get_id());
+
+            // a's reference ends here, the name keeps the agent alive
+            return placed(agent(a.get_id().make_unmanaged()), where, options);
         }
 
         // Parks an agent: HPX serializes it and keeps the bytes in the storage.
@@ -280,6 +292,16 @@ namespace agents {
                     places.release();
             });
 
+            // The name under which locality 0 keeps the agent (see create).
+            // Removing it at the end releases the agent, wherever it is: on a
+            // locality or in the storage.
+            std::string const name =
+                agent_names(hub) + "/" + std::to_string(number);
+            auto const release_agent = hpx::experimental::scope_exit([&]() {
+                hpx::error_code ec(hpx::throwmode::lightweight);
+                hpx::agas::unregister_name(hpx::launch::sync, name, ec);
+            });
+
             // empty while there is no agent: at the start, and after one was
             // lost
             std::optional<placed_agent> p;
@@ -296,7 +318,7 @@ namespace agents {
                     // its new locality may have ended just now, before
                     // supervision has noticed it.
                     if (!p)
-                        p = create(c, m, hub, options);
+                        p = create(c, m, hub, name, options);
 
                     // A locality that is about to leave waits until its
                     // agents have gone. They are parked here, with all their
@@ -593,6 +615,37 @@ namespace agents {
         return outcomes;
     }
 
+    std::string agent_names(hpx::id_type const& hub)
+    {
+        // The id without the bits for credits and caching, so that it is the
+        // same for every reference to the hub
+        hpx::naming::gid_type const id =
+            hpx::naming::detail::get_stripped_gid(hub.get_gid());
+        char digits[33];
+        std::snprintf(digits, sizeof(digits), "%016" PRIx64 "%016" PRIx64,
+            id.get_msb(), id.get_lsb());
+        return std::string("/0/accretix/hub-") + digits;
+    }
+
+    std::size_t release_agents(hpx::id_type const& hub)
+    {
+        // The references that find_symbols returns end with the map
+        auto const names = hpx::agas::find_symbols(
+            hpx::launch::sync, agent_names(hub) + "/*");
+        for (auto const& entry : names)
+        {
+            hpx::error_code ec(hpx::throwmode::lightweight);
+            hpx::agas::unregister_name(hpx::launch::sync, entry.first, ec);
+        }
+        return names.size();
+    }
+
+    std::size_t count_agent_names()
+    {
+        return hpx::agas::find_symbols(hpx::launch::sync, "/0/accretix/hub-*")
+            .size();
+    }
+
     answers_apart answer_questions_apart(
         std::vector<std::string> const& questions, agent_kind const& kind,
         std::function<model(hpx::id_type const&)> const& make_model,
@@ -664,6 +717,10 @@ namespace agents {
             // belongs to the one who asked, for instance a wrong kind
             if (!options.started.wait_until_unusable(where))
                 std::rethrow_exception(error);
+
+            // The new hub starts the work of the lost one over, so its agents
+            // aren't needed any more
+            result.released += release_agents(h.get_id());
         }
 
         result.outcomes.reserve(outcomes.size());

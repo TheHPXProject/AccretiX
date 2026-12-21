@@ -184,12 +184,28 @@ namespace agents {
         std::vector<std::string> const& questions, agent_kind const& kind,
         model const& m, hub_options const& options);
 
+    // The names under which locality 0 keeps the references to the agents of
+    // a hub: /0/accretix/hub-<id of the hub>/<number of the question>. The
+    // hub itself holds no reference, only unmanaged ids, so nothing of its
+    // agents is lost with its locality: HPX can't give back the credits of a
+    // lost locality, and the agents would live for good.
+    std::string agent_names(hpx::id_type const& hub);
+
+    // Releases the agents of a hub that was lost, by removing their names.
+    // Returns how many there were.
+    std::size_t release_agents(hpx::id_type const& hub);
+
+    // How many names of agents are left, of all hubs. 0 once all hubs have
+    // finished, or their agents were released.
+    std::size_t count_agent_names();
+
     // What answer_questions_apart() did
     struct answers_apart
     {
         std::vector<outcome> outcomes;    // in the order of the questions
         std::size_t hubs = 0;             // how many hubs were started
         std::size_t requests = 0;         // to the models that weren't lost
+        std::size_t released = 0;         // agents of lost hubs
     };
 
     // Lets a hub on a locality of its own answer all questions, so that
@@ -199,8 +215,8 @@ namespace agents {
     //
     // If that locality is lost, locality 0 starts a new one, with a new model
     // and hub, and asks the questions that have no answer yet again. Their
-    // work starts over: the agents of the lost hub go on, but nobody knows
-    // them any more (until 21a3).
+    // work starts over: the agents of the lost hub are released (until 21a3,
+    // where the new hub goes on with them).
     //
     // \param make_model     creates the model on the given locality
     // \param options        options.started has to refer to the started
