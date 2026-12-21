@@ -34,7 +34,6 @@
 #include <fstream>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -206,7 +205,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
 
     // The localities the host starts itself, before the agents begin. They
     // run this program as well.
-    std::optional<agents::localities> started;
+    agents::started_localities started;
     std::size_t const start = vm["start-localities"].as<std::size_t>();
     if (start != 0)
     {
@@ -239,13 +238,13 @@ int hpx_main(hpx::program_options::variables_map& vm)
             lo.arguments.push_back(std::move(o));
 #endif
 
-        started.emplace(std::move(lo));
+        started = agents::create_started_localities(std::move(lo));
         hpx::chrono::high_resolution_timer const timer;
         for (std::size_t i = 0; i != start; ++i)
-            started->start();
+            started.start();
         std::printf(
             "started %zu localities in %.3f s\n", start, timer.elapsed());
-        options.started = &*started;
+        options.started = started;
     }
 
     // The model lives here, next to the hub. All agents share it: a language
@@ -346,8 +345,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
     if (started)
     {
         std::printf("localities started: %zu, gone during the run: %zu\n",
-            started->started(), started->gone());
-        started.reset();
+            started.started(), started.gone());
+        started.finish().get();
     }
 
     // 0 only if all answers are right, and the kernels ran where the tests

@@ -43,10 +43,11 @@ namespace agents {
         bool replace_gone = false;      // start a new locality for each one
                                         // that is gone
 
-        // The localities the hub has started. If there are any, agents live
-        // only on those of them that are still there. Without any, on all
-        // other localities that HPX knows, for instance those of hpxrun.py.
-        localities const* started = nullptr;
+        // The localities that locality 0 has started, see share() in
+        // localities.hpp. If there are any, agents live only on those of them
+        // that are still there. Without any, on all other localities that HPX
+        // knows, for instance those of hpxrun.py.
+        started_localities started;
     };
 
     // What has become of a question
@@ -163,10 +164,8 @@ namespace agents {
         }
     };
 
-    // Creates a hub on this locality.
-    //
-    // It has to be here, as the options refer to the localities that were
-    // started here. They have to exist until the hub has finished.
+    // Creates a hub on this locality. The started localities of the options
+    // have to exist until the hub has finished.
     hub create_hub(model const& m, hub_options const& options);
 
     // Lets a hub answer all questions, and waits until it is done. The outcomes
