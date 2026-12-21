@@ -18,9 +18,14 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -238,15 +243,19 @@ namespace agents {
 
         // The life of an agent, from the question to the answer. One HPX thread
         // runs this for each agent, and is suspended most of the time.
+        //
+        // \param places  limits how many agents work at the same time
         outcome answer_question(std::string const& question,
-            agent_kind const& kind, model const& m,
+            agent_kind const& kind, std::uint64_t const number, model const& m,
             hpx::components::component_storage const& storage,
-            hub_options const& options, shared_state& shared)
+            hub_options const& options, shared_state& shared,
+            hpx::counting_semaphore_var<>& places)
         {
             outcome o;
             conversation& c = o.history;    // the latest state of the agent
             c.kind = kind;
             c.question = question;
+            c.number = number;
 
             // The decision is made once. It stays in the conversation, also
             // when the agent moves or is lost.
@@ -259,6 +268,17 @@ namespace agents {
                     return o;
                 c.kind = d->kind();
             }
+
+            // Waits until there is room for one more agent. Only this thread
+            // is suspended. Not for a coordinator: if all places were taken by
+            // coordinators, the agents they wait for would never start.
+            bool const counts = !get_definition(c.kind).coordinates;
+            if (counts)
+                places.acquire();
+            auto const release = hpx::experimental::scope_exit([&]() {
+                if (counts)
+                    places.release();
+            });
 
             // empty while there is no agent: at the start, and after one was
             // lost
@@ -394,6 +414,14 @@ namespace agents {
         hpx::condition_variable all_answered;
         std::size_t open = 0;
         bool finished = false;
+
+        // Guarded by mtx as well: the numbers of the open questions, the next
+        // number, and the answers to the questions of coordinators, by key
+        std::set<std::uint64_t> open_numbers;
+        std::uint64_t last_number = 0;
+        std::map<std::pair<std::uint64_t, std::string>,
+            hpx::shared_future<outcome>>
+            keyed;
     };
 
     server::hub::hub() = default;
@@ -405,45 +433,104 @@ namespace agents {
 
     server::hub::~hub() = default;
 
-    hpx::future<outcome> server::hub::ask(std::string question, agent_kind kind)
+    hpx::future<outcome> server::hub::ask(
+        std::string question, agent_kind kind, question_key key)
     {
+        // A kind that a client gives may be wrong. Only an empty one is
+        // decided later, by the model.
+        if (!kind.name.empty())
         {
-            std::lock_guard<hpx::mutex> l(state_->mtx);
-            if (state_->finished)
+            try
             {
-                HPX_THROW_EXCEPTION(hpx::error::invalid_status,
-                    "agents::server::hub::ask",
-                    "the hub takes no more questions");
+                get_definition(kind);
             }
-            ++state_->open;
+            catch (std::runtime_error const& e)
+            {
+                HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                    "agents::server::hub::ask", e.what());
+            }
         }
 
+        std::unique_lock<hpx::mutex> l(state_->mtx);
+        if (state_->finished)
+        {
+            l.unlock();
+            HPX_THROW_EXCEPTION(hpx::error::invalid_status,
+                "agents::server::hub::ask", "the hub takes no more questions");
+        }
+
+        // Gives the answer from a shared future, which can't be returned as is
+        auto const from = [](hpx::shared_future<outcome> const& answer) {
+            return answer.then(hpx::launch::sync,
+                [](hpx::shared_future<outcome> const& f) { return f.get(); });
+        };
+
+        // The same question of the same coordinator: the same answer
+        bool const keyed =
+            key.owner != 0 && state_->open_numbers.contains(key.owner);
+        hpx::promise<outcome> promise;
+        hpx::shared_future<outcome> answer;
+        if (keyed)
+        {
+            auto const k = std::make_pair(key.owner, std::move(key.name));
+            if (auto const it = state_->keyed.find(k);
+                it != state_->keyed.end())
+            {
+                answer = it->second;
+                l.unlock();
+                return from(answer);
+            }
+
+            // Stands for the answer until the thread for it exists, which is
+            // created without the lock
+            answer = promise.get_future().share();
+            state_->keyed.emplace(k, answer);
+        }
+
+        std::uint64_t const number = ++state_->last_number;
+        state_->open_numbers.insert(number);
+        ++state_->open;
+        l.unlock();
+
         // Counts the question as answered, whatever happens to it: also if the
-        // agent fails, or if no thread can be created for it.
-        auto answered = [](state* s) {
+        // agent fails, or if no thread can be created for it. The keys of the
+        // questions it has asked are forgotten then.
+        auto answered = [number](state* s) {
             std::lock_guard<hpx::mutex> l(s->mtx);
+            s->open_numbers.erase(number);
+            std::erase_if(s->keyed,
+                [&](auto const& e) { return e.first.first == number; });
             if (--s->open == 0)
                 s->all_answered.notify_all();
         };
         std::unique_ptr<state, decltype(answered)> open(state_.get(), answered);
 
-        return hpx::async(
+        hpx::future<outcome> f = hpx::async(
             [s = state_, open = std::move(open), question = std::move(question),
-                kind = std::move(kind)]() mutable {
+                kind = std::move(kind), number]() mutable {
                 // The future owns this function as long as somebody holds
                 // it. So take these out of it: they have to end with the
                 // answer.
                 std::shared_ptr<state> const self = std::move(s);
                 auto const answered_at_end = std::move(open);
-
-                // Waits until there is room for one more agent. Only this
-                // thread is suspended, not the one that asks.
-                self->places.acquire();
-                auto const release = hpx::experimental::scope_exit(
-                    [&]() { self->places.release(); });
-                return answer_question(question, kind, self->m, self->storage,
-                    self->options, self->shared);
+                return answer_question(question, kind, number, self->m,
+                    self->storage, self->options, self->shared, self->places);
             });
+        if (!keyed)
+            return f;
+
+        f.then(hpx::launch::sync,
+            [promise = std::move(promise)](hpx::future<outcome>&& r) mutable {
+                try
+                {
+                    promise.set_value(r.get());
+                }
+                catch (...)
+                {
+                    promise.set_exception(std::current_exception());
+                }
+            });
+        return from(answer);
     }
 
     void server::hub::finish()

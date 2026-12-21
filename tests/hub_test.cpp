@@ -138,6 +138,63 @@ namespace {
         hub.finish().get();    // does nothing more
     }
 
+    // A question of a coordinator is asked only once while the coordinator's
+    // own question is open
+    void test_keys()
+    {
+        agents::model const m = new_model(20000);    // 20 ms for each request
+        agents::hub const hub = agents::create_hub(m, agents::hub_options{});
+        agents::agent_kind const kind = agents::rod_definition().kind();
+
+        // Stands for the coordinator's question: a search with many steps
+        hpx::future<agents::outcome> owner = hub.ask(rod +
+                "After how many steps does the middle reach 20 "
+                "degrees?",
+            kind);
+
+        // The hub numbers the questions from 1, so this is the owner's number
+        agents::question_key const key{1, "ask_rod_agent: point 10"};
+        hpx::future<agents::outcome> first = hub.ask(question, kind, key);
+        hpx::future<agents::outcome> again = hub.ask(question, kind, key);
+        agents::outcome const a = first.get();
+        agents::outcome const b = again.get();
+        HPX_TEST(is_right(a) && is_right(b));
+        HPX_TEST_EQ(a.history.number, b.history.number);
+
+        // Asked once: the owner is still open
+        HPX_TEST(!owner.is_ready());
+        HPX_TEST_EQ(hub.ask(question, kind, key).get().history.number,
+            a.history.number);
+
+        // Once the owner has its answer, the key is forgotten
+        agents::outcome const o = owner.get();
+        HPX_TEST_EQ(o.history.number, std::uint64_t(1));
+        HPX_TEST(o.history.is_done());
+        HPX_TEST_NEQ(hub.ask(question, kind, key).get().history.number,
+            a.history.number);
+
+        // A key of an owner that isn't open is ignored
+        agents::question_key const unknown{1000, "anything"};
+        HPX_TEST_NEQ(hub.ask(question, kind, unknown).get().history.number,
+            hub.ask(question, kind, unknown).get().history.number);
+
+        hub.finish().get();
+    }
+
+    // A kind that the hub doesn't know is an error of the one who asks
+    void test_wrong_kind()
+    {
+        agents::hub const hub =
+            agents::create_hub(new_model(), agents::hub_options{});
+        HPX_TEST_THROW(hub.ask(question, agents::agent_kind{"pipe", 1}).get(),
+            hpx::exception);
+        agents::agent_kind other_version = agents::rod_definition().kind();
+        ++other_version.version;
+        HPX_TEST_THROW(hub.ask(question, other_version).get(), hpx::exception);
+        HPX_TEST(is_right(hub.ask(question).get()));
+        hub.finish().get();
+    }
+
     // The future can live longer than the hub
     void test_destroyed()
     {
@@ -169,6 +226,8 @@ int main()
     test_clients();
     test_kinds();
     test_finish();
+    test_keys();
+    test_wrong_kind();
     test_destroyed();
     test_remote();
     return hpx::util::report_errors();

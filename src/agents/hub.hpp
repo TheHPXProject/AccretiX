@@ -20,6 +20,7 @@
 #include "model/model.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -66,6 +67,20 @@ namespace agents {
         std::vector<std::string> reasons;
     };
 
+    // Identifies a question that a coordinator asks, so that it is asked only
+    // once. If the coordinator is lost and continued by a new one, the same
+    // question gets the same answer, and the agent that works on it goes on.
+    struct question_key
+    {
+        // The number of the coordinator's own question (conversation::number).
+        // 0: no key, the question is asked each time.
+        std::uint64_t owner = 0;
+
+        // Tells the questions of one coordinator apart, for instance the name
+        // of its tool and its question
+        std::string name;
+    };
+
     namespace server {
 
         // Answers questions as long as it exists. For each one it creates an
@@ -83,7 +98,8 @@ namespace agents {
             ~hub();
 
             // see the client below
-            hpx::future<outcome> ask(std::string question, agent_kind kind);
+            hpx::future<outcome> ask(
+                std::string question, agent_kind kind, question_key key);
             void finish();
 
             HPX_DEFINE_COMPONENT_ACTION(hub, ask)
@@ -116,18 +132,25 @@ namespace agents {
 
         // Asks a question, and returns at once. If the hub has as many agents
         // at work as its options allow, the question waits until one of them
-        // has ended.
+        // has ended. Coordinators (definition::coordinates) don't count, as
+        // they mostly wait for the agents they ask.
         //
         // \param kind  the kind of the agent, for instance if whoever asks has
         //              chosen it. Empty: the model decides, see router.hpp
+        // \param key   for the questions of a coordinator: if the hub has a
+        //              question with this key, it gives its answer again
+        //              instead of asking it once more. It forgets the key when
+        //              the question of the owner has ended. A key is ignored if
+        //              the hub has no open question with the owner's number.
         //
         // The question is answered also if the returned future is dropped. The
-        // future holds an error if finish() was called before.
-        hpx::future<outcome> ask(
-            std::string question, agent_kind kind = {}) const
+        // future holds an error if finish() was called before, or if the hub
+        // has no agent of the kind, or in another version.
+        hpx::future<outcome> ask(std::string question, agent_kind kind = {},
+            question_key key = {}) const
         {
-            return hpx::async<server::hub::ask_action>(
-                this->get_id(), std::move(question), std::move(kind));
+            return hpx::async<server::hub::ask_action>(this->get_id(),
+                std::move(question), std::move(kind), std::move(key));
         }
 
         // The hub takes no more questions. The returned future becomes ready
