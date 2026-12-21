@@ -119,7 +119,7 @@ One engine decodes the requests of all agents together, `--places` at a time. ll
 
 With `-DACCRETIX_WITH_TENSIX=ON`, the tools' kernels, which simulate the rod, can also run on the Tensix cores of a Blackhole card, decided for each call (see [docs/tensix-rod.md](docs/tensix-rod.md)). This needs:
 
-- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`) and a window for each Tensix core, from `e22cd44` on;
+- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`), a window for each Tensix core, and `hpx::for_each` over a zip iterator, from `33b6242` on;
 - on an x86_64 machine, Tenstorrent's compiler [sfpi](https://github.com/tenstorrent/sfpi) (8.6.0) for the programs of the Tensix cores, found in `/opt/tenstorrent/sfpi` or through `SFPI_ROOT`;
 - for the tests and runs without a card, Tenstorrent's simulator [ttsim](https://github.com/tenstorrent/ttsim) (1.19.0, `libttsim_bh.so`), found through `TTSIM_ROOT` when HPX is configured.
 
@@ -292,7 +292,7 @@ What is needed besides this repository, with the versions this branch is built a
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
 | [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`1450385`](https://github.com/TheHPXProject/llama.cpp/commit/1450385698): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
-| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `e22cd44` or later, as external modules of HPX | the Tensix cores |
+| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `33b6242` or later, as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.6.0) | 8.6.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
 | a Tenstorrent Blackhole p150a card, set up with [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup): Tenstorrent's kernel driver on the host, Linux on the four RISC-V nodes (tt-bh-linux with its patches), the host in the nodes' network, HPX for the nodes, sfpi and ttsim, and optionally the kernel module `bh_nodes` on the nodes | tt-kmd 2.12.0, tt-bh-linux `9f9597d` (release v0.11) | runs on the card |
