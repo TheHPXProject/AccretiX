@@ -78,8 +78,7 @@ namespace agents {
         // hub, wherever the agent goes.
         agent create_here(conversation const& c, model const& m)
         {
-            return agent(
-                hpx::new_<server::agent>(hpx::find_here(), c, m.get_id()));
+            return hpx::new_<agent>(hpx::find_here(), c, m.get_id());
         }
 
         // Moves an agent to the given locality. HPX migrates it, and its name

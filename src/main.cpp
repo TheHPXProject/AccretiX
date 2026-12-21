@@ -227,12 +227,11 @@ int hpx_main(hpx::program_options::variables_map& vm)
     // model if a model file is given, otherwise the scripted replacement.
     std::string const model_file = vm["model-file"].as<std::string>();
     agents::model const m = model_file.empty() ?
-        agents::model(hpx::new_<agents::server::model>(hpx::find_here(),
-            vm["places"].as<std::size_t>(),
-            vm["think-us"].as<std::int64_t>())) :
-        agents::model(hpx::new_<agents::server::model>(hpx::find_here(),
-            model_file, vm["places"].as<std::size_t>(),
-            vm["model-threads"].as<int>(), vm["model-grammar"].as<bool>()));
+        hpx::new_<agents::model>(hpx::find_here(),
+            vm["places"].as<std::size_t>(), vm["think-us"].as<std::int64_t>()) :
+        hpx::new_<agents::model>(hpx::find_here(), model_file,
+            vm["places"].as<std::size_t>(), vm["model-threads"].as<int>(),
+            vm["model-grammar"].as<bool>());
 
     std::vector<std::string> questions;
     for (task const& t : tasks)
