@@ -13,11 +13,14 @@
 
 #pragma once
 
+#include <hpx/hpx.hpp>
+
 #include "agents/conversation.hpp"
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -65,8 +68,49 @@ namespace agents {
         std::vector<std::string> reasons;
     };
 
-    // Creates an agent for each question, and waits until all have ended. The
-    // outcomes have the same order as the questions.
+    // Answers questions as long as it exists. For each one it creates an agent,
+    // and looks after it until the answer is there. Questions can come at any
+    // time and from several threads, for instance of different clients.
+    class hub
+    {
+    public:
+        // options.started has to exist longer than the hub.
+        hub(model const& m, hub_options const& options);
+
+        // Waits for all questions, see finish(). Errors are lost here.
+        ~hub();
+
+        hub(hub const&) = delete;
+        hub& operator=(hub const&) = delete;
+
+        // Takes a question, and returns at once. If options.agents agents are
+        // at work already, the question waits until one of them has ended.
+        //
+        // \param kind  the kind of the agent, for instance if the client has
+        //              chosen it. Empty: the model decides
+        //
+        // The question is answered also if the returned future is dropped.
+        // Throws once finish() was called.
+        hpx::future<outcome> ask(std::string question, agent_kind kind);
+
+        // The same, with the kind of the options
+        hpx::future<outcome> ask(std::string question);
+
+        // Takes no more questions, and waits for those that it has, and for
+        // localities that leave or start. Throws the first error of the latter,
+        // for instance if a new locality didn't start.
+        void finish();
+
+    private:
+        struct state;
+
+        // The threads that answer the questions own it as well, so it is still
+        // there when the last one of them ends
+        std::shared_ptr<state> state_;
+    };
+
+    // Lets a hub answer all questions, and waits until it is done. The outcomes
+    // have the same order as the questions.
     std::vector<outcome> answer_questions(
         std::vector<std::string> const& questions, model const& m,
         hub_options const& options);

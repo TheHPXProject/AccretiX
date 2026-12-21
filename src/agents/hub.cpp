@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -171,6 +172,11 @@ namespace agents {
             void run_in_background(hpx::future<void> f)
             {
                 std::lock_guard<hpx::mutex> l(mtx);
+
+                // A hub can run for a long time, so forget what has ended. Not
+                // the errors, the hub reports them when it ends.
+                std::erase_if(background,
+                    [](hpx::future<void> const& b) { return b.has_value(); });
                 background.push_back(std::move(f));
             }
         };
@@ -226,13 +232,14 @@ namespace agents {
 
         // The life of an agent, from the question to the answer. One HPX thread
         // runs this for each agent, and is suspended most of the time.
-        outcome answer_question(std::string const& question, model const& m,
+        outcome answer_question(std::string const& question,
+            agent_kind const& kind, model const& m,
             hpx::components::component_storage const& storage,
             hub_options const& options, shared_state& shared)
         {
             outcome o;
             conversation& c = o.history;    // the latest state of the agent
-            c.kind = options.kind;
+            c.kind = kind;
             c.question = question;
 
             // The decision is made once. It stays in the conversation, also
@@ -353,47 +360,137 @@ namespace agents {
         }
     }    // namespace
 
-    std::vector<outcome> answer_questions(
-        std::vector<std::string> const& questions, model const& m,
-        hub_options const& options)
+    // What a hub consists of
+    struct hub::state
     {
-        std::vector<outcome> outcomes(questions.size());
+        state(model const& m, hub_options const& options)
+          : m(m)
+          , options(options)
+          , storage(hpx::find_here())
+          , places(static_cast<std::ptrdiff_t>(options.agents))
+        {
+        }
+
+        model const m;
+        hub_options const options;
 
         // where parked agents are kept
-        hpx::components::component_storage const storage(hpx::find_here());
+        hpx::components::component_storage const storage;
 
         shared_state shared;
 
         // limits how many agents exist at the same time
-        hpx::counting_semaphore_var<> places(
-            static_cast<std::ptrdiff_t>(options.agents));
+        hpx::counting_semaphore_var<> places;
 
-        std::vector<hpx::future<void>> done;
-        done.reserve(questions.size());
-        for (std::size_t i = 0; i != questions.size(); ++i)
+        // The questions that aren't answered yet, and whether there can be
+        // new ones
+        hpx::mutex mtx;
+        hpx::condition_variable all_answered;
+        std::size_t open = 0;
+        bool finished = false;
+    };
+
+    hub::hub(model const& m, hub_options const& options)
+      : state_(std::make_shared<state>(m, options))
+    {
+    }
+
+    hub::~hub()
+    {
+        try
         {
-            // waits until there is room for one more agent
-            places.acquire();
-            done.push_back(hpx::async([&, i]() {
-                auto const release =
-                    hpx::experimental::scope_exit([&]() { places.release(); });
-                outcomes[i] =
-                    answer_question(questions[i], m, storage, options, shared);
-            }));
+            finish();
+        }
+        catch (...)
+        {
+            // Whoever wants to know calls finish()
+        }
+    }
+
+    hpx::future<outcome> hub::ask(std::string question, agent_kind kind)
+    {
+        {
+            std::lock_guard<hpx::mutex> l(state_->mtx);
+            if (state_->finished)
+            {
+                HPX_THROW_EXCEPTION(hpx::error::invalid_status,
+                    "agents::hub::ask", "the hub takes no more questions");
+            }
+            ++state_->open;
         }
 
-        // Wait for all of them before looking for errors: the others still use
-        // the local variables of this function.
-        hpx::wait_all(done);
-        for (auto& f : done)
-            f.get();
+        // Counts the question as answered, whatever happens to it: also if the
+        // agent fails, or if no thread can be created for it.
+        auto answered = [](state* s) {
+            std::lock_guard<hpx::mutex> l(s->mtx);
+            if (--s->open == 0)
+                s->all_answered.notify_all();
+        };
+        std::unique_ptr<state, decltype(answered)> open(state_.get(), answered);
 
-        // The agents are done, so localities that leave have no agents left
-        // and can go. Errors, for instance a new locality that doesn't start,
-        // end the program.
-        hpx::wait_all(shared.background);
-        for (auto& f : shared.background)
+        return hpx::async(
+            [s = state_, open = std::move(open), question = std::move(question),
+                kind = std::move(kind)]() mutable {
+                // The future owns this function as long as somebody holds
+                // it. So take these out of it: they have to end with the
+                // answer.
+                std::shared_ptr<state> const self = std::move(s);
+                auto const answered_at_end = std::move(open);
+
+                // Waits until there is room for one more agent. Only this
+                // thread is suspended, not the one that asks.
+                self->places.acquire();
+                auto const release = hpx::experimental::scope_exit(
+                    [&]() { self->places.release(); });
+                return answer_question(question, kind, self->m, self->storage,
+                    self->options, self->shared);
+            });
+    }
+
+    hpx::future<outcome> hub::ask(std::string question)
+    {
+        return ask(std::move(question), state_->options.kind);
+    }
+
+    void hub::finish()
+    {
+        {
+            std::unique_lock<hpx::mutex> l(state_->mtx);
+            state_->finished = true;
+            state_->all_answered.wait(l, [&]() { return state_->open == 0; });
+        }
+
+        // The agents are done, so localities that leave have no agents left and
+        // can go. No agent adds anything here any more.
+        std::vector<hpx::future<void>> background;
+        {
+            std::lock_guard<hpx::mutex> l(state_->shared.mtx);
+            background = std::exchange(state_->shared.background, {});
+        }
+        hpx::wait_all(background);
+        for (auto& f : background)
             f.get();
+    }
+
+    std::vector<outcome> answer_questions(
+        std::vector<std::string> const& questions, model const& m,
+        hub_options const& options)
+    {
+        hub h(m, options);
+
+        std::vector<hpx::future<outcome>> answers;
+        answers.reserve(questions.size());
+        for (std::string const& question : questions)
+            answers.push_back(h.ask(question));
+
+        // Wait for everything before looking for errors. An error of a
+        // locality, for instance one that doesn't start, ends the program.
+        h.finish();
+
+        std::vector<outcome> outcomes;
+        outcomes.reserve(answers.size());
+        for (auto& answer : answers)
+            outcomes.push_back(answer.get());
         return outcomes;
     }
 }    // namespace agents
