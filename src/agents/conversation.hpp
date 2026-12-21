@@ -80,6 +80,11 @@ namespace agents {
         std::string question;
         std::vector<step> steps;
 
+        // The hub numbers the questions it takes, from 1, in the order it gets
+        // them. 0: not asked through a hub. A coordinator gives it with the
+        // questions it asks itself (see question_key in hub.hpp).
+        std::uint64_t number = 0;
+
         // The last step of an agent is a valid call of the tool "answer".
         bool is_done() const
         {

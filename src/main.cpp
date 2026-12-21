@@ -196,8 +196,6 @@ int hpx_main(hpx::program_options::variables_map& vm)
     }
 
     agents::hub_options options;
-    if (definition != nullptr)
-        options.kind = definition->kind();
     options.agents = vm["agents"].as<std::size_t>();
     options.move_every = vm["move-every"].as<std::size_t>();
     options.park_every = vm["park-every"].as<std::size_t>();
@@ -265,7 +263,9 @@ int hpx_main(hpx::program_options::variables_map& vm)
         questions.push_back(t.question);
 
     hpx::chrono::high_resolution_timer const timer;
-    auto const outcomes = agents::answer_questions(questions, m, options);
+    auto const outcomes = agents::answer_questions(questions,
+        definition != nullptr ? definition->kind() : agents::agent_kind{}, m,
+        options);
     double const seconds = timer.elapsed();
 
     // Print the questions with the answers, and count.

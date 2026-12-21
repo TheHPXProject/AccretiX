@@ -91,6 +91,31 @@ add_test(
 )
 set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
+# The hub, with questions of several clients at the same time
+add_executable(
+  hub_test hub_test.cpp "${PROJECT_SOURCE_DIR}/src/agents/hub.cpp"
+           "${PROJECT_SOURCE_DIR}/src/agents/localities.cpp" ${accretix_agent}
+)
+
+target_include_directories(hub_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
+target_link_libraries(
+  hub_test PRIVATE HPX::hpx HPX::wrap_main HPX::component_storage_component
+                   HPX::process_component HPX::supervision_dispatch_component
+)
+
+target_compile_options(hub_test PRIVATE -Wall -Wextra)
+
+add_test(NAME hub COMMAND hub_test --hpx:threads=2)
+
+# and with agents on the other locality
+add_test(NAME hub_moved COMMAND "${Python3_EXECUTABLE}" "${HPXRUN}"
+                                $<TARGET_FILE:hub_test> -l 2 -t
+                                ${ACCRETIX_TEST_THREADS} -p tcp
+)
+set_tests_properties(hub hub_moved PROPERTIES TIMEOUT 120)
+set_tests_properties(hub_moved PROPERTIES RUN_SERIAL TRUE)
+
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
 # Supervision takes a locality for gone after 2 s without an answer, instead of
