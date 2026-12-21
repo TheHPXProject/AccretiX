@@ -28,14 +28,30 @@ namespace agents {
         std::vector<double> arguments;    // in the order of tools.hpp
     };
 
+    // Where the kernel of a tool ran (see tools.hpp): the tools run_simulation
+    // and answer have none, and neither has a call that isn't valid
+    enum class kernel_side : std::uint8_t
+    {
+        none,
+        cpus,      // the CPUs of the locality
+        tensix,    // a Tensix core of the locality
+    };
+
     // One step of an agent: what it did, and what came out. The model sees the
     // call and the result (or the error) when it chooses the next step.
+    //
+    // Where its kernel ran is a part of the step, so that the hub can count
+    // the calls on each side from the conversations it has. They survive the
+    // agent's moves, and a lost agent's steps are continued from there.
     struct step
     {
         tool_call call;
         double result = 0;
         std::string error;             // empty if the call was valid
         std::uint32_t locality = 0;    // where the agent was
+        kernel_side kernel = kernel_side::none;
+        std::uint8_t why = 0;    // agents::tensix::reason, if kernel isn't none
+                                 // and AccretiX is built with Tensix cores
     };
 
     // The whole state of an agent: its question, and what it has done so far.

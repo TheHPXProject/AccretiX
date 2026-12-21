@@ -5,20 +5,34 @@
 //  file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 // The program: reads questions with known answers, lets the agents answer them,
-// and compares. It is started on several localities with hpxrun.py. hpx_main
-// runs only on the first one, the host; the others wait for agents.
+// and compares. It is started with hpxrun.py, on one or several localities.
+// hpx_main runs on the first one, the host, and on the localities that the
+// host starts later. Those started by hpxrun.py only wait for agents.
 
+#include <hpx/hpx.hpp>
 #include <hpx/hpx_init.hpp>
+#include <hpx/include/process.hpp>
+#include <hpx/modules/string_util.hpp>
 
 #include "agents/hub.hpp"
+#include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#if defined(ACCRETIX_HAVE_TENSIX)
+#include "tensix/kernel_statistics.hpp"
+#include "tensix/setup.hpp"
+#endif
+
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,10 +65,103 @@ namespace {
         }
         return tasks;
     }
+
+    // "a,b,c" -> {"a", "b", "c"}, and "" -> {}
+    std::vector<std::string> split(std::string const& list)
+    {
+        // char_separator drops empty items by default
+        hpx::string_util::char_separator const separator(",");
+        hpx::string_util::tokenizer const items(list, separator);
+        return {items.begin(), items.end()};
+    }
 }    // namespace
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+namespace {
+
+    // Where the kernels of the tools ran, from the steps of all agents, and
+    // what the pool of each locality did, for instance
+    //
+    //   kernels: 26 calls on Tensix cores, 34 on the CPUs (measured 50, ...)
+    //   locality 1 (ttsim): 4 Tensix cores taken, 9 handed out, ...
+    //
+    // Returns whether the calls ran where --expect-tensix asks for, for the
+    // tests: "calls" (some on Tensix cores), "all" (all on the Tensix side,
+    // but those that found no core free), "no-core" (some on Tensix cores,
+    // and some found no core free), or "" (anywhere).
+    bool print_tensix_counts(
+        std::vector<agents::outcome> const& outcomes, std::string const& expect)
+    {
+        using agents::tensix::num_reasons;
+        using agents::tensix::reason;
+        std::array<std::size_t, 2> calls{};    // on the CPUs, on Tensix cores
+        std::array<std::size_t, num_reasons> why{};
+        // on the CPUs, though a core was free
+        std::size_t cpus_by_choice = 0;
+        for (agents::outcome const& o : outcomes)
+        {
+            for (agents::step const& s : o.history.steps)
+            {
+                if (s.kernel == agents::kernel_side::none)
+                    continue;
+                ++calls[s.kernel == agents::kernel_side::tensix ? 1 : 0];
+                if (s.why < num_reasons)
+                    ++why[s.why];
+                if (s.kernel == agents::kernel_side::cpus &&
+                    s.why != static_cast<std::uint8_t>(reason::no_cores) &&
+                    s.why != static_cast<std::uint8_t>(reason::failed))
+                {
+                    ++cpus_by_choice;
+                }
+            }
+        }
+        std::printf("kernels: %zu calls on Tensix cores, %zu on the CPUs "
+                    "(measured %zu, trying %zu, no core free %zu, failed %zu, "
+                    "forced %zu)\n",
+            calls[1], calls[0], why[0], why[1], why[2], why[3], why[4]);
+
+        for (agents::tensix::pool_report const& r :
+            agents::tensix::collect_pool_reports())
+        {
+            if (r.seconds == 0)
+            {
+                std::printf("locality %u: no Tensix cores (%s)\n", r.locality,
+                    r.where.c_str());
+                continue;
+            }
+            std::printf("locality %u (%s): %zu Tensix cores taken, %zu handed "
+                        "out, %zu loads, %zu refused, %zu retired, %.3f s "
+                        "handed out in all over %.3f s, %llu kernel cycles\n",
+                r.locality, r.where.c_str(), r.cores, r.leases, r.loads,
+                r.refused, r.retired, r.leased_seconds, r.seconds,
+                static_cast<unsigned long long>(r.kernel_cycles));
+        }
+
+        bool const on_tensix = calls[1] != 0;
+        bool const ok = expect.empty() || (expect == "calls" && on_tensix) ||
+            (expect == "all" && on_tensix && cpus_by_choice == 0) ||
+            (expect == "no-core" && on_tensix &&
+                why[static_cast<std::size_t>(reason::no_cores)] != 0);
+        if (!ok)
+        {
+            std::printf("the kernels didn't run as --expect-tensix=%s asks\n",
+                expect.c_str());
+        }
+        return ok;
+    }
+}    // namespace
+#endif
 
 int hpx_main(hpx::program_options::variables_map& vm)
 {
+    // A locality that the host has started: it only waits for agents, until
+    // the host lets it go.
+    if (hpx::get_locality_id() != 0)
+    {
+        return agents::run_started_locality(
+            std::chrono::milliseconds(vm["detect-ms"].as<std::size_t>()));
+    }
+
     auto const tasks = read_tasks(vm["questions"].as<std::string>());
     if (tasks.empty())
     {
@@ -68,6 +175,53 @@ int hpx_main(hpx::program_options::variables_map& vm)
     options.move_every = vm["move-every"].as<std::size_t>();
     options.park_every = vm["park-every"].as<std::size_t>();
     options.lose_every = vm["lose-every"].as<std::size_t>();
+    options.kill_every = vm["kill-every"].as<std::size_t>();
+    options.leave_every = vm["leave-every"].as<std::size_t>();
+    options.replace_gone = vm["replace-gone"].as<bool>();
+
+    // The localities the host starts itself, before the agents begin. They
+    // run this program as well.
+    std::optional<agents::localities> started;
+    std::size_t const start = vm["start-localities"].as<std::size_t>();
+    if (start != 0)
+    {
+        agents::locality_options lo;
+        lo.program = vm.count("remote-program") != 0 ?
+            vm["remote-program"].as<std::string>() :
+            hpx::util::get_executable_filename();
+        lo.hosts = split(vm["hosts"].as<std::string>());
+        if (vm.count("ssh-options") != 0)
+        {
+            // one string, split like HPX's own command line options
+            hpx::process::launcher_options const ssh(
+                vm["ssh-options"].as<std::string>());
+            lo.ssh_options = ssh.get();
+        }
+        lo.arguments.push_back("--hpx:threads=" +
+            std::to_string(vm["locality-threads"].as<std::size_t>()));
+        lo.start_timeout =
+            std::chrono::seconds(vm["start-timeout"].as<std::size_t>());
+
+        // the started localities watch the hub as well, with the same time
+        lo.detect =
+            std::chrono::milliseconds(vm["detect-ms"].as<std::size_t>());
+        lo.arguments.push_back(
+            "--detect-ms=" + std::to_string(lo.detect.count()));
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+        // the started localities set up their pools of Tensix cores alike
+        for (std::string& o : agents::tensix::options_to_pass_on(vm))
+            lo.arguments.push_back(std::move(o));
+#endif
+
+        started.emplace(std::move(lo));
+        hpx::chrono::high_resolution_timer const timer;
+        for (std::size_t i = 0; i != start; ++i)
+            started->start();
+        std::printf(
+            "started %zu localities in %.3f s\n", start, timer.elapsed());
+        options.started = &*started;
+    }
 
     // The model lives here, next to the hub. All agents share it: a language
     // model if a model file is given, otherwise the scripted replacement.
@@ -89,7 +243,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
     double const seconds = timer.elapsed();
 
     // Print the questions with the answers, and count.
-    std::size_t right = 0, moved = 0, parked = 0, restored = 0;
+    std::size_t right = 0, moved = 0, parked = 0, restored = 0, cleared = 0;
     std::map<std::string, std::size_t> reasons;    // for lost agents
     std::map<std::uint32_t, std::size_t> steps;    // on each locality
     for (std::size_t i = 0; i != tasks.size(); ++i)
@@ -111,6 +265,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
         moved += outcomes[i].moved;
         parked += outcomes[i].parked;
         restored += outcomes[i].restored;
+        cleared += outcomes[i].cleared;
         for (std::string const& reason : outcomes[i].reasons)
             ++reasons[reason];
         for (agents::step const& s : c.steps)
@@ -118,8 +273,9 @@ int hpx_main(hpx::program_options::variables_map& vm)
     }
 
     std::printf("%zu of %zu right, %zu requests to the model, %zu moves, %zu "
-                "parked, %zu restored, %.3f s\nsteps on each locality:",
-        right, tasks.size(), m.get_requests(), moved, parked, restored,
+                "parked, %zu restored, %zu cleared, %.3f s\nsteps on each "
+                "locality:",
+        right, tasks.size(), m.get_requests(), moved, parked, restored, cleared,
         seconds);
     for (auto const& [locality, n] : steps)
         std::printf(" %u: %zu", locality, n);
@@ -127,9 +283,25 @@ int hpx_main(hpx::program_options::variables_map& vm)
     for (auto const& [reason, n] : reasons)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
 
-    // 0 only if all answers are right, for the tests
+#if defined(ACCRETIX_HAVE_TENSIX)
+    bool const kernels_ok =
+        print_tensix_counts(outcomes, vm["expect-tensix"].as<std::string>());
+#else
+    bool const kernels_ok = true;
+#endif
+
+    // Let the started localities go, before this one ends.
+    if (started)
+    {
+        std::printf("localities started: %zu, gone during the run: %zu\n",
+            started->started(), started->gone());
+        started.reset();
+    }
+
+    // 0 only if all answers are right, and the kernels ran where the tests
+    // expect
     hpx::finalize();
-    return right == tasks.size() ? 0 : 1;
+    return right == tasks.size() && kernels_ok ? 0 : 1;
 }
 
 int main(int argc, char* argv[])
@@ -161,10 +333,56 @@ int main(int argc, char* argv[])
         ("park-every", value<std::size_t>()->default_value(0),
          "agents are stored and created again after so many steps")
         ("lose-every", value<std::size_t>()->default_value(0),
-         "agents are lost after so many steps, to test that they continue");
+         "agents are lost after so many steps, to test that they continue")
+        ("start-localities", value<std::size_t>()->default_value(0),
+         "localities the host starts itself before the agents begin; needs "
+         "--hpx:expect-connecting-localities")
+        ("hosts", value<std::string>()->default_value(""),
+         "where the started localities run, in turn, separated by commas; "
+         "empty: on this machine. They are started with ssh")
+        ("ssh-options", value<std::string>(),
+         "further options of ssh for --hosts, for instance \"-F card.conf\"")
+        ("remote-program", value<std::string>(),
+         "path of this program on the hosts; default: the one running here")
+        ("locality-threads", value<std::size_t>()->default_value(4),
+         "number of threads of each started locality")
+        ("start-timeout", value<std::size_t>()->default_value(60),
+         "seconds a started locality may take to connect and join")
+        ("detect-ms", value<std::size_t>()->default_value(0),
+         "milliseconds without an answer after which supervision takes a "
+         "started locality for gone; 0: HPX's default, 60 s")
+        ("kill-every", value<std::size_t>()->default_value(0),
+         "a started locality is killed after so many steps of all agents "
+         "together, to test that its agents continue elsewhere")
+        ("leave-every", value<std::size_t>()->default_value(0),
+         "a started locality leaves after so many steps of all agents "
+         "together; its agents move away before")
+        ("replace-gone",
+         value<bool>()->default_value(false)->implicit_value(true),
+         "start a new locality for each started one that is gone");
     // clang-format on
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+    desc.add(agents::tensix::command_line_options());
+#endif
 
     hpx::init_params params;
     params.desc_cmdline = desc;
+
+#if defined(ACCRETIX_HAVE_TENSIX)
+    // Every locality sets up its pool of Tensix cores when it starts, also
+    // those that hpxrun.py starts, where hpx_main doesn't run, and releases
+    // it before HPX ends
+    params.startup = [&desc] { agents::tensix::start_locality(desc); };
+    params.shutdown = [] { agents::tensix::stop_locality(); };
+#endif
+
+    // Localities may be killed while the application runs. Messages to them
+    // fail then, and HPX ignores the failure if nobody waits for it.
+    //
+    // hpx.enable_fault_tolerance must stay off: with it, the TCP parcelport
+    // keeps messages to a locality it can't connect to queued for good,
+    // instead of failing them. Supervision waits for such a message when it
+    // checks the localities, and then never notices that one has gone.
     return hpx::init(argc, argv, params);
 }

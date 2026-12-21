@@ -28,8 +28,9 @@ namespace agents::server {
             // agents can wait at the same time.
             tool_call call = agents::model(model_).ask(conversation_).get();
 
-            // Act. The tool runs here, where the agent lives.
-            step s = run_tool(conversation_, std::move(call));
+            // Act. The tool runs here, where the agent lives, and its kernel
+            // on a Tensix core of this locality if it has one.
+            step s = run_tool(conversation_, std::move(call), kernels_);
 
             // Remember, also where it was done.
             s.locality = hpx::get_locality_id();
