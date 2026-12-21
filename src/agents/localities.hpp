@@ -86,7 +86,7 @@ namespace agents {
             std::vector<hpx::id_type> alive() const;
             std::size_t started() const;
             std::size_t gone() const;
-            hpx::id_type start() const;
+            hpx::id_type start(bool for_agents) const;
             hpx::future<hpx::id_type> when_gone(
                 hpx::id_type const& locality) const;
             bool wait_until_unusable(hpx::id_type const& locality) const;
@@ -153,12 +153,16 @@ namespace agents {
         // Starts one more locality, on the next host in turn, and waits until
         // it has connected and joined the supervision. Returns its id.
         //
+        // \param for_agents  false: no agent is placed there, alive() leaves
+        //                    it out. For the hub's own locality.
+        //
         // Throws if that takes longer than the start_timeout of the options.
         // A locality that connects after that isn't used.
-        hpx::id_type start() const;
+        hpx::id_type start(bool for_agents = true) const;
 
-        // The localities that were started and are still there, are not
-        // about to leave, and aren't suspected by supervision of being lost
+        // The localities that were started for agents and are still there,
+        // are not about to leave, and aren't suspected by supervision of being
+        // lost
         std::vector<hpx::id_type> alive() const;
 
         // How many were started so far, and how many of them are gone

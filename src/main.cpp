@@ -204,10 +204,11 @@ int hpx_main(hpx::program_options::variables_map& vm)
     options.replace_gone = vm["replace-gone"].as<bool>();
 
     // The localities the host starts itself, before the agents begin. They
-    // run this program as well.
+    // run this program as well. The hub's own locality is one of them.
     agents::started_localities started;
     std::size_t const start = vm["start-localities"].as<std::size_t>();
-    if (start != 0)
+    bool const hub_locality = vm["hub-locality"].as<bool>();
+    if (start != 0 || hub_locality)
     {
         agents::locality_options lo;
         lo.program = vm.count("remote-program") != 0 ?
@@ -247,27 +248,47 @@ int hpx_main(hpx::program_options::variables_map& vm)
         options.started = started;
     }
 
-    // The model lives here, next to the hub, with its id managed on locality
-    // 0 (see server::model). All agents share it: a language model if a model
+    // The model lives next to the hub, with its id managed on locality 0
+    // (see server::model). All agents share it: a language model if a model
     // file is given, otherwise the scripted replacement.
     std::string const model_file = vm["model-file"].as<std::string>();
-    auto const model_place =
-        hpx::named_target(hpx::find_here(), hpx::find_root_locality());
-    agents::model const m = model_file.empty() ?
-        hpx::new_<agents::model>(model_place, vm["places"].as<std::size_t>(),
-            vm["think-us"].as<std::int64_t>()) :
-        hpx::new_<agents::model>(model_place, model_file,
-            vm["places"].as<std::size_t>(), vm["model-threads"].as<int>(),
-            vm["model-grammar"].as<bool>());
+    auto const make_model = [&](hpx::id_type const& where) {
+        auto const place =
+            hpx::named_target(where, hpx::find_root_locality());
+        return model_file.empty() ?
+            hpx::new_<agents::model>(place, vm["places"].as<std::size_t>(),
+                vm["think-us"].as<std::int64_t>()) :
+            hpx::new_<agents::model>(place, model_file,
+                vm["places"].as<std::size_t>(), vm["model-threads"].as<int>(),
+                vm["model-grammar"].as<bool>());
+    };
 
     std::vector<std::string> questions;
     for (task const& t : tasks)
         questions.push_back(t.question);
+    agents::agent_kind const all_kind =
+        definition != nullptr ? definition->kind() : agents::agent_kind{};
 
+    // The hub here, or on a locality of its own that is started again if it
+    // is lost
     hpx::chrono::high_resolution_timer const timer;
-    auto const outcomes = agents::answer_questions(questions,
-        definition != nullptr ? definition->kind() : agents::agent_kind{}, m,
-        options);
+    std::vector<agents::outcome> outcomes;
+    std::size_t requests = 0, hubs = 1;
+    if (hub_locality)
+    {
+        agents::answers_apart a = agents::answer_questions_apart(questions,
+            all_kind, make_model, options,
+            vm["kill-hub-after"].as<std::size_t>());
+        outcomes = std::move(a.outcomes);
+        requests = a.requests;
+        hubs = a.hubs;
+    }
+    else
+    {
+        agents::model const m = make_model(hpx::find_here());
+        outcomes = agents::answer_questions(questions, all_kind, m, options);
+        requests = m.get_requests();
+    }
     double const seconds = timer.elapsed();
 
     // Print the questions with the answers, and count.
@@ -322,11 +343,13 @@ int hpx_main(hpx::program_options::variables_map& vm)
     std::printf("%zu of %zu right, %zu requests to the model, %zu moves, %zu "
                 "parked, %zu restored, %zu cleared, %.3f s\nsteps on each "
                 "locality:",
-        right, tasks.size(), m.get_requests(), moved, parked, restored, cleared,
+        right, tasks.size(), requests, moved, parked, restored, cleared,
         seconds);
     for (auto const& [locality, n] : steps)
         std::printf(" %u: %zu", locality, n);
     std::printf("\n");
+    if (hub_locality)
+        std::printf("hubs started: %zu\n", hubs);
     for (auto const& [reason, n] : reasons)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
 
@@ -352,11 +375,15 @@ int hpx_main(hpx::program_options::variables_map& vm)
         started.finish().get();
     }
 
-    // 0 only if all answers are right, and the kernels ran where the tests
-    // expect
+    // 0 only if all answers are right, the kernels ran where the tests
+    // expect, and a killed hub was replaced: otherwise the test of that
+    // proves nothing
     hpx::finalize();
     bool const kinds_ok = wrong_kind + no_decision == 0;
-    return right == tasks.size() && kinds_ok && kernels_ok ? 0 : 1;
+    bool const hubs_ok = vm["kill-hub-after"].as<std::size_t>() == 0 || hubs > 1;
+    if (!hubs_ok)
+        std::printf("the hub's locality was to be killed, but wasn't\n");
+    return right == tasks.size() && kinds_ok && kernels_ok && hubs_ok ? 0 : 1;
 }
 
 int main(int argc, char* argv[])
@@ -417,7 +444,15 @@ int main(int argc, char* argv[])
          "together; its agents move away before")
         ("replace-gone",
          value<bool>()->default_value(false)->implicit_value(true),
-         "start a new locality for each started one that is gone");
+         "start a new locality for each started one that is gone")
+        ("hub-locality",
+         value<bool>()->default_value(false)->implicit_value(true),
+         "the model and the hub live on a locality of their own, which the "
+         "host starts, and starts again if it is lost; needs "
+         "--hpx:expect-connecting-localities")
+        ("kill-hub-after", value<std::size_t>()->default_value(0),
+         "with --hub-locality: its locality is killed once so many questions "
+         "have an answer, to test that a new hub answers the others");
     // clang-format on
 
 #if defined(ACCRETIX_HAVE_TENSIX)

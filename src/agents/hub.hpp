@@ -21,6 +21,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -169,10 +170,11 @@ namespace agents {
         }
     };
 
-    // Creates a hub on this locality, with its id managed on locality 0. The
-    // started localities of the options have to exist until the hub has
+    // Creates a hub on the given locality, with its id managed on locality 0.
+    // The started localities of the options have to exist until the hub has
     // finished.
-    hub create_hub(model const& m, hub_options const& options);
+    hub create_hub(model const& m, hub_options const& options,
+        hpx::id_type const& where = hpx::find_here());
 
     // Lets a hub answer all questions, and waits until it is done. The outcomes
     // have the same order as the questions.
@@ -181,6 +183,34 @@ namespace agents {
     std::vector<outcome> answer_questions(
         std::vector<std::string> const& questions, agent_kind const& kind,
         model const& m, hub_options const& options);
+
+    // What answer_questions_apart() did
+    struct answers_apart
+    {
+        std::vector<outcome> outcomes;    // in the order of the questions
+        std::size_t hubs = 0;             // how many hubs were started
+        std::size_t requests = 0;         // to the models that weren't lost
+    };
+
+    // Lets a hub on a locality of its own answer all questions, so that
+    // nothing of the hub, the model and the connection to the outside can
+    // crash locality 0. Locality 0 starts that locality, which gets no
+    // agents, and creates the model and the hub there.
+    //
+    // If that locality is lost, locality 0 starts a new one, with a new model
+    // and hub, and asks the questions that have no answer yet again. Their
+    // work starts over: the agents of the lost hub go on, but nobody knows
+    // them any more (until 21a3).
+    //
+    // \param make_model     creates the model on the given locality
+    // \param options        options.started has to refer to the started
+    //                       localities
+    // \param kill_after     for tests: kills the hub's locality once this
+    //                       many answers are there, once. 0: never
+    answers_apart answer_questions_apart(
+        std::vector<std::string> const& questions, agent_kind const& kind,
+        std::function<model(hpx::id_type const&)> const& make_model,
+        hub_options const& options, std::size_t kill_after = 0);
 }    // namespace agents
 
 HPX_REGISTER_ACTION_DECLARATION(

@@ -139,7 +139,7 @@ namespace agents {
         localities(localities const&) = delete;
         localities& operator=(localities const&) = delete;
 
-        hpx::id_type start() const;
+        hpx::id_type start(bool for_agents) const;
         std::vector<hpx::id_type> alive() const;
         std::size_t started() const;
         std::size_t gone() const;
@@ -318,6 +318,9 @@ namespace agents {
             // the destructor): each join holds a reference to the locality's
             // entry in the hub's registry, which only a leave releases.
             hpx::supervision::joined_peer joined;
+
+            // false for the hub's own locality, which gets no agents
+            bool for_agents = true;
         };
 
         // Waits until the process of a locality has ended, and ends it if it
@@ -445,7 +448,7 @@ namespace agents {
         hpx::supervision::finalize();
     }
 
-    hpx::id_type localities::start() const
+    hpx::id_type localities::start(bool const for_agents) const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
@@ -598,7 +601,8 @@ namespace agents {
             d->started.push_back(started_locality{.id = id,
                 .child = std::move(child),
                 .on_gone = gone,
-                .joined = joined});
+                .joined = joined,
+                .for_agents = for_agents});
         }
         return id;
     }
@@ -613,7 +617,7 @@ namespace agents {
         std::vector<hpx::id_type> result;
         for (started_locality const& s : d->started)
         {
-            if (!s.gone.is_ready() && !s.occupied->leaving &&
+            if (s.for_agents && !s.gone.is_ready() && !s.occupied->leaving &&
                 !s.on_gone->is_suspected())
             {
                 result.push_back(s.id);
@@ -935,9 +939,9 @@ namespace agents {
         started_->finish();
     }
 
-    hpx::id_type server::started_localities::start() const
+    hpx::id_type server::started_localities::start(bool const for_agents) const
     {
-        return started_->start();
+        return started_->start(for_agents);
     }
 
     hpx::future<hpx::id_type> server::started_localities::when_gone(
@@ -1062,10 +1066,10 @@ namespace agents {
             this->get_id());
     }
 
-    hpx::id_type started_localities::start() const
+    hpx::id_type started_localities::start(bool const for_agents) const
     {
         return hpx::async<server::started_localities::start_action>(
-            this->get_id())
+            this->get_id(), for_agents)
             .get();
     }
 

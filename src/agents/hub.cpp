@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -558,11 +559,11 @@ namespace agents {
             f.get();
     }
 
-    hub create_hub(model const& m, hub_options const& options)
+    hub create_hub(
+        model const& m, hub_options const& options, hpx::id_type const& where)
     {
         return hpx::new_<hub>(
-            hpx::named_target(hpx::find_here(), hpx::find_root_locality()), m,
-            options);
+            hpx::named_target(where, hpx::find_root_locality()), m, options);
     }
 
     std::vector<outcome> answer_questions(
@@ -590,5 +591,84 @@ namespace agents {
         for (auto& answer : answers)
             outcomes.push_back(answer.get());
         return outcomes;
+    }
+
+    answers_apart answer_questions_apart(
+        std::vector<std::string> const& questions, agent_kind const& kind,
+        std::function<model(hpx::id_type const&)> const& make_model,
+        hub_options const& options, std::size_t const kill_after)
+    {
+        if (!options.started)
+        {
+            HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                "agents::answer_questions_apart",
+                "the hub's locality is started, this needs started localities");
+        }
+
+        answers_apart result;
+        std::vector<std::optional<outcome>> outcomes(questions.size());
+        std::size_t answered = 0;
+        bool killed = false;
+
+        // One round for each hub: until all questions have an answer
+        while (answered != questions.size())
+        {
+            hpx::id_type const where = options.started.start(false);
+            ++result.hubs;
+            model const m = make_model(where);
+            hub const h = create_hub(m, options, where);
+
+            // The questions without an answer, and their futures
+            std::vector<std::size_t> asked;
+            std::vector<hpx::future<outcome>> answers;
+            for (std::size_t i = 0; i != questions.size(); ++i)
+            {
+                if (!outcomes[i])
+                {
+                    asked.push_back(i);
+                    answers.push_back(h.ask(questions[i], kind));
+                }
+            }
+
+            // If the hub's locality is lost, HPX completes the calls to the
+            // hub with an error, as for any component that can migrate. The
+            // other answers are kept.
+            std::exception_ptr error;
+            for (std::size_t j = 0; j != answers.size(); ++j)
+            {
+                answers[j].wait();
+                if (answers[j].has_exception())
+                {
+                    if (!error)
+                        error = answers[j].get_exception_ptr();
+                    continue;
+                }
+
+                outcomes[asked[j]] = answers[j].get();
+                ++answered;
+                if (!killed && kill_after != 0 && answered >= kill_after)
+                {
+                    killed = options.started.kill(where);
+                }
+            }
+
+            if (!error)
+            {
+                // all answered: an error of a locality ends the program
+                h.finish().get();
+                result.requests += m.get_requests();
+                break;
+            }
+
+            // An error that doesn't come from the loss of the hub's locality
+            // belongs to the one who asked, for instance a wrong kind
+            if (!options.started.wait_until_unusable(where))
+                std::rethrow_exception(error);
+        }
+
+        result.outcomes.reserve(outcomes.size());
+        for (auto& o : outcomes)
+            result.outcomes.push_back(*std::move(o));
+        return result;
     }
 }    // namespace agents
