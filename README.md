@@ -279,7 +279,7 @@ What is needed besides this repository, with the versions this branch is built a
 
 | what | version | for |
 |---|---|---|
-| HPX | master `eef581c4e8` with the open pull requests that stage 3 needs merged into it, in this order: [#8726](https://github.com/TheHPXProject/hpx/pull/8726), [#8750](https://github.com/TheHPXProject/hpx/pull/8750) (with [#8727](https://github.com/TheHPXProject/hpx/pull/8727)), [#8731](https://github.com/TheHPXProject/hpx/pull/8731), [#8740](https://github.com/TheHPXProject/hpx/pull/8740) and [#8816](https://github.com/TheHPXProject/hpx/pull/8816) (#8731 and #8750 conflict in `supervision_dispatch`); HPX master once they are merged | everything |
+| HPX | master at [`c2b7be7586`](https://github.com/TheHPXProject/hpx/commit/c2b7be7586) or later | everything |
 | HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
@@ -289,7 +289,7 @@ What is needed besides this repository, with the versions this branch is built a
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
 | a Tenstorrent Blackhole p150a card, set up with [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup): Tenstorrent's kernel driver on the host, Linux on the four RISC-V nodes (tt-bh-linux with its patches), the host in the nodes' network, HPX for the nodes, sfpi and ttsim, and optionally the kernel module `bh_nodes` on the nodes | tt-kmd 2.12.0, tt-bh-linux `9f9597d` (release v0.11) | runs on the card |
 
-The tests run without a card. The CI image `ghcr.io/thehpxproject/hpx-tensix` has HPX with the modules, sfpi and ttsim; it is built from hpx-blackhole-modules and HPX master, so it can build this branch only once the pull requests above are merged.
+The tests run without a card. The CI image `ghcr.io/thehpxproject/hpx-tensix` has HPX with the modules, sfpi and ttsim; it is built from hpx-blackhole-modules and HPX master.
 
 ## Acknowledgements
 
