@@ -93,7 +93,7 @@ ctest --test-dir build --output-on-failure
 
 ### With a language model
 
-The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `1450385`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
+The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `b0a8e947af`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
 
 ```bash
 git clone -b hpx-engine https://github.com/TheHPXProject/llama.cpp
@@ -283,7 +283,7 @@ What is needed besides this repository, with the versions this branch is built a
 | HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
-| [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`1450385`](https://github.com/TheHPXProject/llama.cpp/commit/1450385698): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
+| [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`b0a8e947af`](https://github.com/TheHPXProject/llama.cpp/commit/b0a8e947af): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
 | [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `e22cd44` or later, as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.6.0) | 8.6.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
