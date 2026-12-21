@@ -34,8 +34,12 @@ namespace agents {
     // real model can ask for anything. See run_tool in definition.hpp.
     struct tool_call
     {
-        std::string name;                 // see definition.hpp
-        std::vector<double> arguments;    // in the order of its parameters
+        std::string name;    // see definition.hpp
+
+        // The numbers and the texts, each in the order of the parameters of
+        // the tool that take them
+        std::vector<double> arguments;
+        std::vector<std::string> texts = {};
     };
 
     // Where the kernel of a tool ran (see tools.hpp): the tools run_simulation

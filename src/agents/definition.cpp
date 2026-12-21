@@ -8,7 +8,10 @@
 
 #include "agents/router.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +19,11 @@
 #include <vector>
 
 namespace agents {
+
+    bool parameter::is_text() const
+    {
+        return std::string_view(type) == "string";
+    }
 
     agent_kind definition::kind() const
     {
@@ -94,8 +102,25 @@ namespace agents {
             }
         }
 
+        // empty is what a model has left out
+        if (std::any_of(s.call.texts.begin(), s.call.texts.end(),
+                [](std::string const& text) { return text.empty(); }))
+        {
+            s.error = "a text is missing";
+            return s;
+        }
+
+        // the right number of texts and of numbers
+        auto const fits = [&s](tool const& t) {
+            auto const texts =
+                static_cast<std::size_t>(std::count_if(t.parameters.begin(),
+                    t.parameters.end(), std::mem_fn(&parameter::is_text)));
+            return s.call.texts.size() == texts &&
+                s.call.arguments.size() == t.parameters.size() - texts;
+        };
+
         tool const* t = d.find_tool(s.call.name);
-        if (t == nullptr || t->parameters.size() != s.call.arguments.size())
+        if (t == nullptr || !fits(*t))
         {
             s.error = "there is no tool " + s.call.name +
                 " with this number of arguments";

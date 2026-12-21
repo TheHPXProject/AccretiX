@@ -25,12 +25,15 @@
 namespace agents {
 
     // A parameter of a tool, as the model sees it. The type is one of JSON
-    // schema: "number" or "integer".
+    // schema: "number", "integer" or "string".
     struct parameter
     {
         char const* name;
         char const* type;
         char const* description;
+
+        // whether it takes a text, otherwise it takes a number
+        bool is_text() const;
     };
 
     // A tool: what the model reads about it, and the function that runs it.
@@ -41,7 +44,7 @@ namespace agents {
         char const* name;
         char const* description;
 
-        // in the order of tool_call::arguments
+        // in the order of tool_call::arguments and tool_call::texts
         std::vector<parameter> parameters;
 
         // What the result is called when the model gets it, and to how many
@@ -51,8 +54,8 @@ namespace agents {
         int decimals;
 
         // Runs the tool: sets the result or the error of the step, whose call
-        // has the right number of arguments, all of them finite. The
-        // conversation has the steps before this one.
+        // has the right number of arguments, all of them finite, and of texts,
+        // none of them empty. The conversation has the steps before this one.
         //
         // A wrong call must not throw: the model sees the error, and can try
         // again.
@@ -81,6 +84,11 @@ namespace agents {
         char const* instructions;
 
         std::vector<tool> tools;
+
+        // Whether its tools ask other agents. Such an agent mostly waits for
+        // them, so the hub doesn't count it among those that work at the same
+        // time: it would take the places of the agents it waits for.
+        bool coordinates = false;
 
         // The name and the version, for the conversations of new agents
         agent_kind kind() const;
