@@ -59,7 +59,9 @@ set_tests_properties(tensix.rod_sizes PROPERTIES TIMEOUT 600)
 
 # a stopped agent gives back its Tensix core
 add_executable(agent_stop_test agent_stop_test.cpp ${accretix_agent})
-target_link_libraries(agent_stop_test PRIVATE accretix_tensix)
+target_link_libraries(
+  agent_stop_test PRIVATE accretix_tensix ${accretix_agent_libraries}
+)
 target_compile_options(agent_stop_test PRIVATE -Wall -Wextra)
 
 add_test(NAME tensix.agent_stop COMMAND agent_stop_test

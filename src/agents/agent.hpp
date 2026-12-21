@@ -55,9 +55,13 @@ namespace agents {
             // \param c  can contain steps already: the agent continues from
             //           there, for instance in place of one that was lost
             // \param m  the model to ask
-            agent(conversation c, hpx::id_type const& m)
+            // \param hub  the hub that coordinators ask (see services). Empty:
+            //             a coordinator has no agents to ask
+            agent(conversation c, hpx::id_type const& m,
+                hpx::id_type const& hub = hpx::invalid_id)
               : conversation_(std::move(c))
               , model_(m)
+              , hub_(hub)
             {
             }
 
@@ -77,6 +81,7 @@ namespace agents {
               : base_type(std::move(rhs))
               , conversation_(std::move(rhs.conversation_))
               , model_(std::move(rhs.model_))
+              , hub_(std::move(rhs.hub_))
             {
             }
             agent& operator=(agent&&) = delete;
@@ -85,7 +90,7 @@ namespace agents {
             void serialize(Archive& ar, unsigned)
             {
                 // clang-format off
-                ar & conversation_ & model_;
+                ar & conversation_ & model_ & hub_;
                 // clang-format on
             }
 
@@ -120,6 +125,7 @@ namespace agents {
             mutable hpx::spinlock mtx_;
             conversation conversation_;
             hpx::id_type model_;
+            hpx::id_type hub_;
 
             // What the tools use. It runs their kernels on a Tensix core of this
             // locality that the agent has to itself. Not serialized: when the
@@ -155,7 +161,8 @@ namespace agents {
     // Creates an agent here again, from its saved state. It continues after the
     // last step that was saved, and asks the given model. The agent gets
     // ready with an exception if this program has none of this kind and version.
-    agent restore_agent(saved_state const& s, hpx::id_type const& model);
+    agent restore_agent(saved_state const& s, hpx::id_type const& model,
+        hpx::id_type const& hub = hpx::invalid_id);
 }    // namespace agents
 
 HPX_REGISTER_ACTION_DECLARATION(

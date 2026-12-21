@@ -89,9 +89,10 @@ namespace agents {
         // here then, for good: calls to an agent that can migrate go through
         // the locality managing its name, so the name must live as long as the
         // hub, wherever the agent goes.
-        agent create_here(conversation const& c, model const& m)
+        agent create_here(
+            conversation const& c, model const& m, hpx::id_type const& hub)
         {
-            return hpx::new_<agent>(hpx::find_here(), c, m.get_id());
+            return hpx::new_<agent>(hpx::find_here(), c, m.get_id(), hub);
         }
 
         // Moves an agent to the given locality. HPX migrates it, and its name
@@ -123,10 +124,10 @@ namespace agents {
 
         // Creates an agent that starts with the given state, here, and moves
         // it to its place at once (see create_here).
-        placed_agent create(
-            conversation const& c, model const& m, hub_options const& options)
+        placed_agent create(conversation const& c, model const& m,
+            hpx::id_type const& hub, hub_options const& options)
         {
-            agent const a = create_here(c, m);
+            agent const a = create_here(c, m, hub);
             hpx::id_type const where = next_place(options);
             if (where == hpx::find_here())
                 return placed(a, where, options);
@@ -247,6 +248,7 @@ namespace agents {
         // \param places  limits how many agents work at the same time
         outcome answer_question(std::string const& question,
             agent_kind const& kind, std::uint64_t const number, model const& m,
+            hpx::id_type const& hub,
             hpx::components::component_storage const& storage,
             hub_options const& options, shared_state& shared,
             hpx::counting_semaphore_var<>& places)
@@ -296,7 +298,7 @@ namespace agents {
                     // its new locality may have ended just now, before
                     // supervision has noticed it.
                     if (!p)
-                        p = create(c, m, options);
+                        p = create(c, m, hub, options);
 
                     // A locality that is about to leave waits until its
                     // agents have gone. They are parked here, with all their
@@ -505,15 +507,18 @@ namespace agents {
         };
         std::unique_ptr<state, decltype(answered)> open(state_.get(), answered);
 
+        // For the agents, so that coordinators can ask this hub. Unmanaged:
+        // agents don't keep it alive, and it outlives them (see finish()).
         hpx::future<outcome> f = hpx::async(
             [s = state_, open = std::move(open), question = std::move(question),
-                kind = std::move(kind), number]() mutable {
+                kind = std::move(kind), number,
+                hub = this->get_unmanaged_id()]() mutable {
                 // The future owns this function as long as somebody holds
                 // it. So take these out of it: they have to end with the
                 // answer.
                 std::shared_ptr<state> const self = std::move(s);
                 auto const answered_at_end = std::move(open);
-                return answer_question(question, kind, number, self->m,
+                return answer_question(question, kind, number, self->m, hub,
                     self->storage, self->options, self->shared, self->places);
             });
         if (!keyed)

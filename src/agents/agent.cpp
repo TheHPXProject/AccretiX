@@ -9,6 +9,7 @@
 #include "agents/agent.hpp"
 
 #include "agents/definition.hpp"
+#include "agents/hub.hpp"
 
 #include <exception>
 #include <mutex>
@@ -28,6 +29,28 @@ HPX_REGISTER_ACTION(
     agents::server::agent::do_step_action, agents_agent_do_step_action)
 
 namespace agents {
+
+    namespace {
+
+        // Asks the hub on behalf of the question with the given number. The
+        // key makes sure that each question is asked only once, also if the
+        // agent is lost and a new one continues its work.
+        auto ask_hub(hpx::id_type const& id, std::uint64_t const owner)
+        {
+            return [h = hub(id), owner](
+                       std::string const& question, agent_kind const& kind) {
+                question_key key{owner, kind.name + ": " + question};
+                return h.ask(question, kind, std::move(key))
+                    .then(hpx::launch::sync,
+                        [](hpx::future<outcome>&& f) -> std::optional<double> {
+                            conversation const c = f.get().history;
+                            if (!c.is_done())
+                                return std::nullopt;
+                            return c.answer();
+                        });
+            };
+        }
+    }    // namespace
 
     namespace server {
 
@@ -53,6 +76,8 @@ namespace agents {
 
                 // Act. The tool runs here, where the agent lives, and its
                 // kernel on a Tensix core of this locality if it has one.
+                if (d.coordinates && !services_.ask && hub_)
+                    services_.ask = ask_hub(hub_, conversation_.number);
                 step s = run_tool(d, conversation_, std::move(call), services_);
 
                 // Remember, also where it was done.
@@ -82,14 +107,15 @@ namespace agents {
         }
     }    // namespace server
 
-    agent restore_agent(saved_state const& s, hpx::id_type const& model)
+    agent restore_agent(saved_state const& s, hpx::id_type const& model,
+        hpx::id_type const& hub)
     {
         try
         {
             // before reading the data: another version may have another form
             get_definition(s.kind);
-            return hpx::new_<agent>(
-                hpx::find_here(), from_saved_state<conversation>(s), model);
+            return hpx::new_<agent>(hpx::find_here(),
+                from_saved_state<conversation>(s), model, hub);
         }
         catch (...)
         {
