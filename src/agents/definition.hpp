@@ -16,7 +16,7 @@
 #pragma once
 
 #include "agents/conversation.hpp"
-#include "tools/tools.hpp"
+#include "agents/services.hpp"
 
 #include <cstdint>
 #include <string_view>
@@ -59,7 +59,7 @@ namespace agents {
         //
         // A wrong call must not throw: the model sees the error, and can try
         // again.
-        void (*run)(conversation const& c, step& s, kernel_runner& kernels);
+        void (*run)(conversation const& c, step& s, services& available);
     };
 
     // A kind of agent
@@ -107,6 +107,10 @@ namespace agents {
     // The agent for the heated plate, see plate.cpp
     definition const& plate_definition();
 
+    // The agent for questions that need several of the others, which it asks, see
+    // coordinator.cpp
+    definition const& coordinator_definition();
+
     // All kinds of agents that answer questions, and the one with this name, or
     // nullptr
     std::vector<definition const*> const& all_definitions();
@@ -125,9 +129,9 @@ namespace agents {
     // A wrong call doesn't throw, as it isn't an error of the program. It gives
     // a step with an error text. The model sees that and can try again.
     //
-    // \param d        the definition of the agent, which has the tool
-    // \param c        the conversation so far
-    // \param kernels  runs the kernels of the tool
+    // \param d          the definition of the agent, which has the tool
+    // \param c          the conversation so far
+    // \param available  what the tool can use
     step run_tool(definition const& d, conversation const& c, tool_call call,
-        kernel_runner& kernels);
+        services& available);
 }    // namespace agents

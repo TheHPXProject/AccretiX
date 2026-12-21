@@ -106,10 +106,10 @@ namespace {
     {
         agents::definition const& rod = agents::rod_definition();
         agents::conversation const c{rod.kind(), "", {}};
-        agents::kernel_runner kernels;
+        agents::services available;
 
         auto const error = [&](agents::tool_call const& call) {
-            return agents::run_tool(rod, c, call, kernels).error;
+            return agents::run_tool(rod, c, call, available).error;
         };
 
         HPX_TEST(error({"run_simulation", {1, 2, 3}}).empty());
@@ -133,15 +133,15 @@ namespace {
                     {"hint", "string", ""}},
                 "length", -1,
                 [](agents::conversation const&, agents::step& s,
-                    agents::kernel_runner&) {
+                    agents::services&) {
                     s.result = s.call.arguments[0] *
                         static_cast<double>(
                             s.call.texts[0].size() + s.call.texts[1].size());
                 }}}};
         agents::conversation const c{d.kind(), "", {}};
-        agents::kernel_runner kernels;
+        agents::services available;
         auto const run = [&](agents::tool_call const& call) {
-            return agents::run_tool(d, c, call, kernels);
+            return agents::run_tool(d, c, call, available);
         };
 
         agents::step const s = run({"ask", {2}, {"abc", "de"}});
@@ -155,7 +155,7 @@ namespace {
 
         // a text for a tool that takes none
         HPX_TEST(!agents::run_tool(
-            agents::rod_definition(), c, {"answer", {42}, {"abc"}}, kernels)
+            agents::rod_definition(), c, {"answer", {42}, {"abc"}}, available)
                 .error.empty());
 
         // the texts are sent with an agent

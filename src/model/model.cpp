@@ -6,6 +6,7 @@
 
 #include <hpx/hpx.hpp>
 
+#include "model/coordinator_script.hpp"
 #include "model/model.hpp"
 #include "model/plate_script.hpp"
 #if defined(ACCRETIX_HAVE_LLAMA)
@@ -86,10 +87,17 @@ namespace agents {
         // which kind of agent a question is for
         if (c.kind.name == "router")
         {
-            bool const plate = c.question.find("plate") != std::string::npos;
-            return {plate ? "ask_plate_agent" : "ask_rod_agent", {}};
+            auto const is_about = [&c](char const* what) {
+                return c.question.find(what) != std::string::npos;
+            };
+            if (is_about("rod") && is_about("plate"))
+                return {"ask_coordinator_agent", {}};
+            return {
+                is_about("plate") ? "ask_plate_agent" : "ask_rod_agent", {}};
         }
 
+        if (c.kind.name == "coordinator")
+            return choose_next_coordinator_call(c);
         if (c.kind.name == "plate")
             return choose_next_plate_call(c);
 

@@ -43,10 +43,11 @@ namespace agents {
         bool replace_gone = false;      // start a new locality for each one
                                         // that is gone
 
-        // The localities that locality 0 has started, see share() in
-        // localities.hpp. If there are any, agents live only on those of them
-        // that are still there. Without any, on all other localities that HPX
-        // knows, for instance those of hpxrun.py.
+        // The localities that locality 0 has started, see
+        // create_started_localities() in localities.hpp. If there are any,
+        // agents live only on those of them that are still there. Without
+        // any, on all other localities that HPX knows, for instance those of
+        // hpxrun.py.
         started_localities started;
     };
 
