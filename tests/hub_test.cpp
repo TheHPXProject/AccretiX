@@ -152,7 +152,12 @@ namespace {
                 "degrees?",
             kind);
 
-        // The hub numbers the questions from 1, so this is the owner's number
+        // The hub numbers the questions from 1, in the order they reach it.
+        // The asks are actions, which may overtake each other, so wait until
+        // the owner has its number: it has one once its agent has asked the
+        // model.
+        while (m.get_requests() == 0)
+            hpx::this_thread::sleep_for(std::chrono::milliseconds(1));
         agents::question_key const key{1, "ask_rod_agent: point 10"};
         hpx::future<agents::outcome> first = hub.ask(question, kind, key);
         hpx::future<agents::outcome> again = hub.ask(question, kind, key);
