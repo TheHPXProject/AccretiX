@@ -63,7 +63,7 @@ The answers of the scripted replacement are the same in every run, also with age
 | [HPX#8704](https://github.com/TheHPXProject/hpx/pull/8704) | the component storage failed for components that hold references and futures; rewritten, and a storage became a host of components like a locality, which AGAS hands their deletion to |
 | [HPX#8707](https://github.com/TheHPXProject/hpx/pull/8707) | `--hpx:bind=none` still bound the worker threads; threads started from them, like llama.cpp's, inherited that and shared one core |
 
-The engine therefore gives llama.cpp's compute threads a CPU mask of their own: the processing units that HPX's worker threads aren't bound to.
+The engine therefore gave llama.cpp's compute threads a CPU mask of their own: the processing units that HPX's worker threads aren't bound to. Now they are HPX threads instead (`GGML_HPX`, [llama.cpp#1](https://github.com/TheHPXProject/llama.cpp/pull/1)), which share the cores with the agents. Six questions with Qwen3-4B take 85 to 90 s instead of 173 to 197 s. Alone, they are as fast as OpenMP's threads, and faster than ggml's own pool (Qwen3-4B on 40 cores, [measurements](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/tree/main/21-tensix-cores-in-accretix#llamacpps-threads-openmp-its-own-pool-or-hpx-2026-12-21)).
 
 ## The parts
 
@@ -93,7 +93,7 @@ ctest --test-dir build --output-on-failure
 
 ### With a language model
 
-The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `1450385`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
+The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `b0a8e947af`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
 
 ```bash
 git clone -b hpx-engine https://github.com/TheHPXProject/llama.cpp
@@ -101,12 +101,12 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmak
     -DACCRETIX_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
 ninja -C build
 curl -LO https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
-hpxrun.py build/src/accretix -l 1 -t 4 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 40
+hpxrun.py build/src/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 36
 ```
 
 Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
 
-One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads get the processing units that HPX's worker threads aren't bound to.
+One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads are HPX threads, so HPX needs as many worker threads as the model has compute threads (`-t` of hpxrun.py at least `--model-threads`), and a few more for the agents. The build sets `GGML_HPX=ON` and `GGML_OPENMP=OFF` for llama.cpp; an installed llama.cpp should be built the same way.
 
 ### With Tensix cores
 
@@ -155,7 +155,7 @@ hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--places` | 4 | requests the model works on at a time |
 | `--think-us` | 1000 | how long the scripted model thinks per request |
 | `--model-file` | | a language model (GGUF) instead of the scripted one, needs `ACCRETIX_WITH_LLAMA` |
-| `--model-threads` | 8 | llama.cpp's compute threads |
+| `--model-threads` | 8 | llama.cpp's compute threads, which are HPX threads |
 | `--model-grammar` | 0 | let the replies follow the grammar of the chat template, which allows only valid calls; the models then can't write arithmetic into an argument, which they prefer for differences |
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
 | `--park-every` | 0 | park an agent in a component storage after this many steps, and re-create it on the next locality |
@@ -283,7 +283,7 @@ What is needed besides this repository, with the versions this branch is built a
 | HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
-| [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`1450385`](https://github.com/TheHPXProject/llama.cpp/commit/1450385698): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
+| [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`b0a8e947af`](https://github.com/TheHPXProject/llama.cpp/commit/b0a8e947af): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
 | [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `e22cd44` or later, as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.6.0) | 8.6.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
