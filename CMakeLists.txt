@@ -97,6 +97,7 @@ set(accretix_definitions
     "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
     "${PROJECT_SOURCE_DIR}/src/agents/plate.cpp"
     "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
+    "${PROJECT_SOURCE_DIR}/src/agents/router.cpp"
     "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
 )
 set(accretix_agent

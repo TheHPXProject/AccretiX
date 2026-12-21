@@ -25,11 +25,11 @@ set(ACCRETIX_TEST_THREADS
 # the given options of the demonstrator. The test is called
 # demo.<demo_prefix><name>, and gets the options in demo_options as well, if the
 # caller sets these variables (see add_demo_tests). The agents are those for the
-# rod, or for the plate if the caller sets demo_questions, a file with questions
-# about it.
+# rod, or of demo_kind if the caller sets demo_questions, a file with other
+# questions.
 function(add_demo_test name localities)
   if(demo_questions)
-    set(kind plate)
+    set(kind ${demo_kind})
     set(questions "${demo_questions}")
   else()
     set(kind rod)
@@ -134,10 +134,20 @@ endfunction()
 add_demo_tests()
 
 # The agents for the plate
+set(demo_kind plate)
 set(demo_questions "${PROJECT_SOURCE_DIR}/questions/plate.txt")
 add_demo_test(plate 1)
 add_demo_test(
   plate_move_park_lose 4 --move-every=2 --park-every=3 --lose-every=5
+)
+
+# Both kinds of agents at the same time: the model decides for each question. An
+# agent that is lost comes back as the same kind.
+set(demo_kind auto)
+set(demo_questions "${PROJECT_SOURCE_DIR}/questions/mixed.txt")
+add_demo_test(routing 1)
+add_demo_test(
+  routing_move_park_lose 4 --move-every=2 --park-every=3 --lose-every=2
 )
 set(demo_questions)
 
@@ -183,6 +193,7 @@ if(ACCRETIX_WITH_TENSIX AND HPX_TENSIX_TTSIM_LIBRARY)
 
   # The agents for the plate, each simulation on the Tensix side. Only the small
   # plates, as ttsim takes too long for the others.
+  set(demo_kind plate)
   set(demo_questions "${CMAKE_CURRENT_BINARY_DIR}/small_plates.txt")
   file(STRINGS "${PROJECT_SOURCE_DIR}/questions/plate.txt" small_plates
        REGEX "has 16 x 16 points"
@@ -199,5 +210,15 @@ if(ACCRETIX_WITH_TENSIX AND HPX_TENSIX_TTSIM_LIBRARY)
     --park-every=3
     --lose-every=5
   )
+
+  # both kinds of agents share the Tensix cores
+  set(demo_kind auto)
+  set(demo_questions "${CMAKE_CURRENT_BINARY_DIR}/small_mixed.txt")
+  file(STRINGS "${PROJECT_SOURCE_DIR}/questions/mixed.txt" small_mixed
+       REGEX "has 16 x 16 points|[|] rod$"
+  )
+  list(JOIN small_mixed "\n" small_mixed)
+  file(WRITE "${demo_questions}" "${small_mixed}\n")
+  add_demo_test(routing 4 ${ttsim},always --expect-tensix=calls)
   set(demo_questions)
 endif()

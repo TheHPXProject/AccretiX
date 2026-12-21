@@ -14,7 +14,9 @@
 
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
+#include "agents/router.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <set>
@@ -121,6 +123,51 @@ namespace {
         // there is no simulation yet to read from
         HPX_TEST(!error({"read_value", {0, 1, 2}}).empty());
     }
+
+    // The model decides which kind of agent a question is for
+    void test_routing()
+    {
+        agents::definition const& router = agents::router_definition();
+        HPX_TEST(&agents::get_definition(router.kind()) == &router);
+
+        // it is no kind of agent that a question can be given to
+        HPX_TEST(agents::find_definition(router.name) == nullptr);
+        HPX_TEST_EQ(router.tools.size(), agents::all_definitions().size());
+
+        // Gives these calls one after the other, the last one again and again
+        auto const decide = [](std::vector<agents::tool_call> const& calls) {
+            return agents::route("How warm is it?",
+                [&calls, n = std::size_t(0)](
+                    agents::conversation const& c) mutable {
+                    HPX_TEST_EQ(c.steps.size(), n);
+                    HPX_TEST_EQ(c.question, std::string("How warm is it?"));
+                    return calls[(std::min) (n++, calls.size() - 1)];
+                });
+        };
+
+        for (agents::definition const* d : agents::all_definitions())
+        {
+            agents::tool_call const right{
+                "ask_" + std::string(d->name) + "_agent", {}};
+            auto const at_once = decide({right});
+            HPX_TEST(agents::get_decision(at_once) == d);
+            HPX_TEST_EQ(at_once.steps.size(), std::size_t(1));
+
+            // an unknown name and a reply without a call, then a valid one:
+            // the model sees the errors
+            auto const later = decide({{"ask_no_agent", {}}, {}, right});
+            HPX_TEST(agents::get_decision(later) == d);
+            HPX_TEST_EQ(later.steps.size(), std::size_t(3));
+            HPX_TEST(!later.steps[0].error.empty());
+            HPX_TEST(!later.steps[1].error.empty());
+        }
+
+        // never a valid one: no kind is chosen silently
+        auto const never = decide({{"answer", {42}}});
+        HPX_TEST(agents::get_decision(never) == nullptr);
+        HPX_TEST_EQ(never.steps.size(), std::size_t(3));
+        HPX_TEST(agents::get_decision(agents::conversation{}) == nullptr);
+    }
 }    // namespace
 
 int main()
@@ -129,5 +176,6 @@ int main()
     test_versions();
     test_serialization();
     test_wrong_calls();
+    test_routing();
     return hpx::util::report_errors();
 }

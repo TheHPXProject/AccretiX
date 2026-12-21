@@ -73,6 +73,7 @@ The engine therefore gives llama.cpp's compute threads a CPU mask of their own: 
 | `src/tools/simulation.cpp` | the heated rod: 21 points, 2000 time steps |
 | `src/tools/plate.hpp` | the heated plate: up to 128 x 128 points, 10000 time steps |
 | `src/agents/definition.hpp` | what makes one kind of agent different from another: its instructions and its tools |
+| `src/agents/router.cpp` | the model decides which kind of agent gets a question |
 | `src/agents/rod.cpp`, `src/agents/plate.cpp` | the two kinds of agents, for the rod and the plate, each with `run_simulation`, `read_value`, `find_step` and `answer` |
 | `src/tools/tools.cpp` | runs the kernels of the rod's tools |
 | `src/tensix/run_simulation.hpp` | runs a whole simulation of the plate on a Tensix core or on the CPUs, whichever is faster |
@@ -84,6 +85,7 @@ The engine therefore gives llama.cpp's compute threads a CPU mask of their own: 
 | `src/main.cpp` | reads the questions, prints the answers, and returns 0 only if all are right |
 | `questions/heat.txt` | 30 questions with their right answers |
 | `questions/plate.txt` | 24 questions about the plate |
+| `questions/mixed.txt` | 24 questions about both, each with the right kind of agent |
 | `tests/CMakeLists.txt` | the runs of the demonstrator as tests |
 
 ## Building
@@ -156,7 +158,7 @@ hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | option | default | meaning |
 |---|---|---|
 | `--questions` | `questions/heat.txt` | the file with the questions |
-| `--kind` | `rod` | the kind of all agents, `rod` or `plate`; the questions for `plate` are in `questions/plate.txt` |
+| `--kind` | `rod` | the kind of all agents, `rod` or `plate`; the questions for `plate` are in `questions/plate.txt`. With `auto`, the model decides for each question which kind of agent gets it, for instance those of `questions/mixed.txt` |
 | `--agents` | 16 | agents at a time |
 | `--places` | 4 | requests the model works on at a time |
 | `--think-us` | 1000 | how long the scripted model thinks per request |

@@ -6,6 +6,8 @@
 
 #include "agents/definition.hpp"
 
+#include "agents/router.hpp"
+
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -59,7 +61,9 @@ namespace agents {
 
     definition const& get_definition(agent_kind const& kind)
     {
-        definition const* d = find_definition(kind.name);
+        definition const* d = kind.name == router_definition().name ?
+            &router_definition() :
+            find_definition(kind.name);
         if (d == nullptr)
         {
             throw std::runtime_error(
