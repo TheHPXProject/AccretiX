@@ -112,7 +112,7 @@ One engine decodes the requests of all agents together, `--places` at a time. ll
 
 With `-DACCRETIX_WITH_TENSIX=ON`, the tools' kernels, which simulate the rod, can also run on the Tensix cores of a Blackhole card, decided for each call (see [docs/tensix-rod.md](docs/tensix-rod.md)). This needs:
 
-- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`, from `33a87dc` on);
+- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`) and `card_node()`, from `f263cfd` on, and with [#11](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/11) for more than four Tensix cores, or more than one locality, on a node of the card;
 - on an x86_64 machine, Tenstorrent's compiler [sfpi](https://github.com/tenstorrent/sfpi) (8.4.0) for the programs of the Tensix cores, found in `/opt/tenstorrent/sfpi` or through `SFPI_ROOT`;
 - for the tests and runs without a card, Tenstorrent's simulator [ttsim](https://github.com/tenstorrent/ttsim) (1.19.0, `libttsim_bh.so`), found through `TTSIM_ROOT` when HPX is configured.
 
@@ -213,7 +213,7 @@ Built with `ACCRETIX_WITH_TENSIX`, every locality sets up a pool of Tensix cores
 | option | default | meaning |
 |---|---|---|
 | `--tensix` | `card` on the card's nodes, `off` elsewhere | `card`, `ttsim=<libttsim_bh.so>` (a simulated card for each locality), or `off`; with `,always`, every call runs on the Tensix side |
-| `--tensix-cores` | 4 | the most Tensix cores the pool of a locality takes at a time; on the card at most 4 |
+| `--tensix-cores` | 4 | the most Tensix cores the pool of a locality takes at a time; on the card at most the 30 of the node's share |
 | `--tensix-node` | `auto` | the node of the card whose share of the Tensix cores the pool takes (three columns, 30 cores each): 0 to 3, or `auto`, the node the locality runs on |
 | `--expect-tensix` | | for the tests: fail unless some calls (`calls`), all calls (`all`), or some calls and some without a free core (`no-core`) ran on Tensix cores |
 
@@ -240,9 +240,23 @@ hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
     --tensix=card
 ```
 
-The program on the nodes reaches the Tensix cores through `/dev/mem` and windows 216 to 223 of the node's L2CPU, so it has to run as root on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) sets up the card and lists which windows are taken. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
+The program on the nodes reaches the Tensix cores through `/dev/mem` and the 2 MB windows 16 to 136 of the node's L2CPU, so it has to run as root on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) sets up the card and lists which windows are taken. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
 
-On the card's nodes (2026-12-20, the riscv64 build, as root): the localities ran on the nodes alone, not yet started from the host. With `--tensix=card,always`, about 56 of the 140 kernel calls ran on Tensix cores, and all 30 answers were right, as on the CPUs. Four programs, one on each node, each with its own `--tensix-node`, ran at the same time. Only one locality on each node can use Tensix cores for now: a second one on the same node finds the windows to the cores in use, and runs its calls on the CPUs. Without Tensix cores, `--tensix=off` has to be given on the nodes, as `card` is the default there.
+On the card's nodes (2026-12-20, the riscv64 build, as root): the localities ran on the nodes alone, not yet started from the host. All 30 answers were right in every run, as on the CPUs:
+
+- One program with one locality on a node, 30 agents, `--tensix=card,always`:
+
+  | `--tensix-cores` | kernel calls on Tensix cores | on the CPUs, as no core was free | time |
+  |---|---|---|---|
+  | 4 | 47 | 93 | 0.16 s |
+  | 8 | 92 | 48 | 0.18 s |
+  | 30 | 140 | 0 | 0.19 s |
+
+  More cores don't make the run faster, as each call takes longer on a Tensix core than on an X280 core (see below).
+- Two such programs on the same node at the same time, which share its 30 cores.
+- Four programs at the same time, one on each node with the cores of its own share.
+
+Without Tensix cores, `--tensix=off` has to be given on the nodes, as `card` is the default there.
 
 One Tensix core against one X280 core of the same node, for the rod (`tests/tensix/rod_crossover --card`, 2000 steps):
 
@@ -270,7 +284,7 @@ What is needed besides this repository, with the versions this branch is built a
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
 | [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`1450385`](https://github.com/TheHPXProject/llama.cpp/commit/1450385698): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
-| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `33a87dc` or later, as external modules of HPX | the Tensix cores |
+| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `f263cfd` or later, with [#11](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/11), as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.4.0) | 8.4.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
 | a Tenstorrent Blackhole p150a card, set up with [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup): Tenstorrent's kernel driver on the host, Linux on the four RISC-V nodes (tt-bh-linux with its patches), the host in the nodes' network, HPX for the nodes, sfpi and ttsim, and optionally the kernel module `bh_nodes` on the nodes | tt-kmd 2.12.0, tt-bh-linux `9f9597d` (release v0.11) | runs on the card |

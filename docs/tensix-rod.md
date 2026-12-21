@@ -26,7 +26,7 @@ The matrix products of llama.cpp come after this, with the replay of command lis
 The HPX module `async_tensix` (TheHPXProject/hpx-blackhole-modules) has all that is needed to run a kernel:
 
 - `tensix_core` runs a small program on one processor of a Tensix core. The program runs commands from a mailbox. The constructor clears the mailbox, holds the processors in reset, loads the program and starts it, so the constructor also resets the core.
-- `card_memory` reaches a Tensix core from a node of the card through two 2 MiB windows of the L2CPU. Windows 216 to 223 are free, so four Tensix cores per node at a time. A lock file in `/run` for each window keeps two processes of a node from using the same window.
+- `card_memory` reaches a Tensix core from a node of the card through 2 MiB windows of the L2CPU: a fixed one for the memory of each Tensix core (17 to 136), and one for the registers of all (16), which is pointed at a core for each access, under a lock for all processes of the node.
 - `ttsim_memory` runs the same program in ttsim, without a card.
 - `tensix_executor` runs function objects as kernels and gives a future for the result. `add_hpx_tensix_program` compiles them for the Tensix core in the build on the host.
 - `tensix_core::cycles()` gives the time a core spent in kernels.
@@ -38,7 +38,7 @@ Added to the module for this step (branch `tensix-core-lock`, not yet a pull req
 - **`core_pool`**, the Tensix cores of a locality (`get_local_pool()`, `set_local_pool()`). `acquire(program, cores, min_cores)` hands out `leased_targets`, which go straight into `tensix_executor`; the cores go back to the pool, with their program loaded, when the executor and its copies are gone. `retire()` takes failed cores out. A `program` is the image and a number that tells programs apart; a core with the same program keeps it.
 - **`add_hpx_tensix_program(<name> HEADER kernels.hpp CALL ... TARGET <target>)`** compiles the kernels of a header a second time, for the Tensix cores, and builds the program into the target: the generated `<name>.hpp` declares `<name>()`, which returns it. So the host supplies the program, and the nodes need no files.
 
-Chapter 13 of the study runs HPX's 1D stencil this way on up to four Tensix cores of a node. It gives the same values as the CPU.
+The module's example `1d_stencil_4_tensix` runs HPX's 1D stencil this way on up to four Tensix cores of a node. It gives the same values as the CPU.
 
 ## The computation
 
@@ -49,7 +49,7 @@ Chapter 13 of the study runs HPX's 1D stencil this way on up to four Tensix core
 
 All the time steps are computed in the memory of the Tensix core. They aren't read back: 2001 × 21 values would be 164 KiB through a window, for one number.
 
-**The rod is computed in `float`, on the Tensix core and on the CPU.** The Tensix cores have no double precision. The CPU computes the same operations in the same order, built with `-ffp-contract=off`. So both give the same bits, and an agent gets the same answer wherever it runs. Chapter 13 found this for the stencil. One source, `src/tools/simulation.hpp`, has the rod and the kernels for both sides. `tests/tensix/rod_kernels_test.cpp` checks the bits in ttsim: 900 calls over 45 rods. With `-ffast-math` on the CPU side the bits differ by 1 or 2 ulp and the test fails. Fused multiply-add alone changes nothing here, as `k = 0.25` makes `k * x` exact; the flag stays for other kernels.
+**The rod is computed in `float`, on the Tensix core and on the CPU.** The Tensix cores have no double precision. The CPU computes the same operations in the same order, built with `-ffp-contract=off`. So both give the same bits, and an agent gets the same answer wherever it runs. The stencil example of the module showed the same. One source, `src/tools/simulation.hpp`, has the rod and the kernels for both sides. `tests/tensix/rod_kernels_test.cpp` checks the bits in ttsim: 900 calls over 45 rods. With `-ffast-math` on the CPU side the bits differ by 1 or 2 ulp and the test fails. Fused multiply-add alone changes nothing here, as `k = 0.25` makes `k * x` exact; the flag stays for other kernels.
 
 **`float` is accurate enough for the questions.** The largest difference from `double` is 0.00066 degrees, over all steps and points of 605 rods: ends from 0 to 100 in steps of 10, starting temperatures from 0 to 100 in steps of 25. The questions accept 0.01. All ten *when* questions give the same step in `float` as in `double`. They accept no difference.
 
@@ -59,7 +59,7 @@ The answers in `questions/heat.txt` stay as they are. The tools on the host chan
 
 Depending on the kernel and its arguments, it can be faster on the X280 cores of the node or on a Tensix core. So this is decided for each call, not once.
 
-**A kernel runs on both sides.** It is a function object in plain C++, compiled for the X280 cores and for the Tensix cores from the same source, as the operators of chapter 13's stencil are. Both compute the same bits (see above). So the decision changes only the time, never the answer.
+**A kernel runs on both sides.** It is a function object in plain C++, compiled for the X280 cores and for the Tensix cores from the same source, as the operators of that stencil are. Both compute the same bits (see above). So the decision changes only the time, never the answer.
 
 **An executor chooses for each call.** `choosing_executor` in AccretiX is made of the module's two executors: a `tensix_executor` on the cores it takes from the locality's pool, and HPX's `parallel_executor`, which runs a call as a task on any X280 core of the node. To run on one side only, the agent uses that executor itself. A hint decides for each call where it runs, called with the kernel and its arguments. This is how HPX's `guided_pool_executor` chooses a thread pool with `pool_numa_hint`. What the hint uses:
 
@@ -86,9 +86,9 @@ Several agents run on a locality at the same time, and they move between localit
 
 **Each node has a fixed share of the Tensix cores.** Its pool takes cores only from that share: of the 120 Tensix cores, 30 per node, by columns. Then no node takes a core of another, and nothing has to be arranged across the card.
 
-**Only four agents of a node can have a core at the same time.** `card_memory` reaches a core through two windows, and windows 216 to 223 are free: four cores. HPX polls the mailbox of every started core, so its windows stay pointed at it. Further agents use the CPU until a core is free. More would need more windows of the L2CPU (see the open questions).
+**An agent of a node can have any free core of the node's share.** `card_memory` has a window of the L2CPU to each Tensix core, so all 30 can be in use at the same time; `--tensix-cores` sets a lower limit, 4 by default. Agents that get no core use the CPU until one is free.
 
-**A lock file for each Tensix core, in `/run/hpx-tensix-core-<x>-<y>`.** `card_memory` takes the lock with `flock` before it uses the core, as it does for its windows. This keeps the pools of two localities on the same node apart, for instance a killed one whose process hasn't ended yet and its replacement. Linux releases the lock when the process ends, however it ends. Within a locality, the pool alone hands out the cores. This is a change in the module: a window lock doesn't say which core it reaches.
+**A lock file for each Tensix core, in `/run/hpx-tensix-core-<x>-<y>`.** `card_memory` takes the lock with `flock` before it uses the core, and the lock covers the window to the core too. This keeps the pools of two localities on the same node apart, for instance a killed one whose process hasn't ended yet and its replacement. Linux releases the lock when the process ends, however it ends. Within a locality, the pool alone hands out the cores. This is a change in the module: a window lock doesn't say which core it reaches.
 
 **Taking a core resets it.** The `tensix_core` constructor does that already. The program of the last owner may still be running, or stopped in a command. The reset ends it, and the new mailbox is empty.
 
@@ -109,7 +109,7 @@ An agent that was waiting for a kernel of a killed locality is lost with it. The
 An agent uses the CPU instead of a Tensix core when:
 
 - it doesn't run on a node of the card (`card_memory` throws), or `/dev/mem` can't be opened;
-- no core of the node's share is free: other agents have them, or no window is left;
+- no core of the node's share is free: other agents have them, or the pool has reached `--tensix-cores`;
 - a kernel fails or times out, for this one call.
 
 Because both compute the same bits, the answers don't depend on this.
@@ -130,7 +130,7 @@ Built: each step of a conversation records where its kernel ran and why (`step::
 | option | default | what |
 |---|---|---|
 | `--tensix` | `card` on the card's nodes, `off` elsewhere | `card`, `ttsim=<libttsim_bh.so>`, or `off`; with `,always`, every call runs on the Tensix side |
-| `--tensix-cores` | 4 | the most Tensix cores the pool of a locality uses; at most 4, the number of free window pairs |
+| `--tensix-cores` | 4 | the most Tensix cores the pool of a locality uses; on the card at most the 30 of the node's share |
 | `--tensix-node` | `auto` | the node of the card whose share the pool takes, three columns, 30 cores: 0 to 3, or `auto`, the node the locality runs on (`card_node()` of the module; 0 in ttsim) |
 
 The localities that the host starts get the same options. A larger rod for measurements (`--rod-points`, `--rod-steps`) waits for step 7: the kernels keep the rod in arrays of a fixed size.
@@ -174,10 +174,10 @@ Decided:
 - Kernels are compiled twice from one source, as CUDA's device and host code is.
 - An executor runs on one side only; two behaviours make two executor types, not an option of one.
 - A fixed share of cores per node, of the cores that the model leaves (was question 1).
-- Four cores per node for now (question 2 stays open for later).
+- Up to 30 cores per node, 4 by default.
 - The tools on the host change to `float` too (was question 3).
 - The hint uses both the kernel's estimate and the measured times (was question 4).
 
 Open:
 
-1. Four cores per node at a time is few for 16 agents. Should `card_memory` take more windows of the L2CPU, or reach a core through one window instead of two?
+1. Should `--tensix-cores` be more than 4 by default? More cores give more agents a core, but didn't make the runs on the card faster.

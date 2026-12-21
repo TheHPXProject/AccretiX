@@ -167,7 +167,7 @@ namespace agents::tensix {
              "otherwise on the faster side so far")
             ("tensix-cores", value<std::size_t>()->default_value(4),
              "the most Tensix cores the pool of a locality takes at a time; "
-             "on the card at most 4, the number of free windows")
+             "on the card at most the 30 of the node's share")
             ("tensix-node", value<std::string>()->default_value("auto"),
              "the node of the card whose share of the Tensix cores the pool "
              "takes, three columns, 30 cores: 0 to 3, or auto, the node the "
