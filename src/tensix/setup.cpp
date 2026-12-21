@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -56,10 +57,23 @@ namespace agents::tensix {
             return share;
         }
 
+        // --tensix-node: the number of a node, or auto, for which this returns
+        // nothing. Checked also where it isn't used, so that a mistake shows
+        // up before the run on the card.
+        std::optional<std::size_t> parse_node(std::string const& value)
+        {
+            if (value == "auto")
+                return std::nullopt;
+            if (value.size() == 1 && value[0] >= '0' && value[0] <= '3')
+                return static_cast<std::size_t>(value[0] - '0');
+            throw std::invalid_argument(
+                "--tensix-node: 0 to 3 or auto, not " + value);
+        }
+
         // --tensix: card, off, or ttsim=<libttsim_bh.so>, each with an
         // optional ",always"
-        htx::pool_options parse(
-            std::string value, std::size_t const cores, std::size_t const node)
+        htx::pool_options parse(std::string value, std::size_t const cores,
+            std::optional<std::size_t> const node)
         {
             std::string const always = ",always";
             if (value.size() > always.size() &&
@@ -72,7 +86,6 @@ namespace agents::tensix {
 
             htx::pool_options options;
             options.max_cores = cores;
-            options.share = share_of(node);
             if (value == "card")
             {
                 options.where = htx::pool_options::kind::card;
@@ -88,6 +101,15 @@ namespace agents::tensix {
                     "--tensix: card, off or ttsim=<libttsim_bh.so>, not " +
                     value);
             }
+
+            // Which node this is, only the card can tell, and only a locality
+            // on it can ask: every locality does so for itself, also if the
+            // host started it. card_node throws elsewhere. A simulated card
+            // belongs to one locality, so any share will do there.
+            if (options.where == htx::pool_options::kind::card)
+                options.share = share_of(node ? *node : htx::card_node());
+            else
+                options.share = share_of(node.value_or(0));
             return options;
         }
 
@@ -146,9 +168,10 @@ namespace agents::tensix {
             ("tensix-cores", value<std::size_t>()->default_value(4),
              "the most Tensix cores the pool of a locality takes at a time; "
              "on the card at most 4, the number of free windows")
-            ("tensix-node", value<std::size_t>()->default_value(0),
+            ("tensix-node", value<std::string>()->default_value("auto"),
              "the node of the card whose share of the Tensix cores the pool "
-             "takes, 0 to 3: three columns, 30 cores")
+             "takes, three columns, 30 cores: 0 to 3, or auto, the node the "
+             "locality runs on")
             ("expect-tensix", value<std::string>()->default_value(""),
              "for the tests, the program fails unless the kernels ran so: "
              "calls (some on Tensix cores), all (all on the Tensix side but "
@@ -166,15 +189,12 @@ namespace agents::tensix {
         if (!hpx::util::retrieve_commandline_arguments(all_options, vm))
             return;
 
-        std::size_t const node = vm["tensix-node"].as<std::size_t>();
         std::string const value = vm["tensix"].as<std::string>();
         try
         {
-            if (node > 3)
-                throw std::invalid_argument("--tensix-node: 0 to 3");
-
             htx::pool_options const options =
-                parse(value, vm["tensix-cores"].as<std::size_t>(), node);
+                parse(value, vm["tensix-cores"].as<std::size_t>(),
+                    parse_node(vm["tensix-node"].as<std::string>()));
             if (options.where == htx::pool_options::kind::none)
                 return;
 
@@ -211,8 +231,8 @@ namespace agents::tensix {
         return {"--tensix=" + vm["tensix"].as<std::string>(),
             "--tensix-cores=" +
                 std::to_string(vm["tensix-cores"].as<std::size_t>()),
-            "--tensix-node=" +
-                std::to_string(vm["tensix-node"].as<std::size_t>())};
+            // as given: with auto, each locality finds its own node
+            "--tensix-node=" + vm["tensix-node"].as<std::string>()};
     }
 
     std::vector<pool_report> collect_pool_reports()

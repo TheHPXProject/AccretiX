@@ -131,7 +131,7 @@ Built: each step of a conversation records where its kernel ran and why (`step::
 |---|---|---|
 | `--tensix` | `card` on the card's nodes, `off` elsewhere | `card`, `ttsim=<libttsim_bh.so>`, or `off`; with `,always`, every call runs on the Tensix side |
 | `--tensix-cores` | 4 | the most Tensix cores the pool of a locality uses; at most 4, the number of free window pairs |
-| `--tensix-node` | 0 | the node of the card whose share the pool takes, 0 to 3: three columns, 30 cores |
+| `--tensix-node` | `auto` | the node of the card whose share the pool takes, three columns, 30 cores: 0 to 3, or `auto`, the node the locality runs on (`card_node()` of the module; 0 in ttsim) |
 
 The localities that the host starts get the same options. A larger rod for measurements (`--rod-points`, `--rod-steps`) waits for step 7: the kernels keep the rod in arrays of a fixed size.
 

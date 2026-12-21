@@ -214,7 +214,7 @@ Built with `ACCRETIX_WITH_TENSIX`, every locality sets up a pool of Tensix cores
 |---|---|---|
 | `--tensix` | `card` on the card's nodes, `off` elsewhere | `card`, `ttsim=<libttsim_bh.so>` (a simulated card for each locality), or `off`; with `,always`, every call runs on the Tensix side |
 | `--tensix-cores` | 4 | the most Tensix cores the pool of a locality takes at a time; on the card at most 4 |
-| `--tensix-node` | 0 | the node of the card whose share of the Tensix cores the pool takes, 0 to 3 (three columns, 30 cores each) |
+| `--tensix-node` | `auto` | the node of the card whose share of the Tensix cores the pool takes (three columns, 30 cores each): 0 to 3, or `auto`, the node the locality runs on |
 | `--expect-tensix` | | for the tests: fail unless some calls (`calls`), all calls (`all`), or some calls and some without a free core (`no-core`) ran on Tensix cores |
 
 In the simulator, on any x86_64 machine:
@@ -237,7 +237,7 @@ hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
     --hpx:expect-connecting-localities --start-localities=1 --detect-ms=2000 \
     --hosts=tt-bh0 --ssh-options="-F card.conf" \
     --remote-program=<path of the program for the nodes, on the nodes> \
-    --tensix=card --tensix-node=0
+    --tensix=card
 ```
 
 The program on the nodes reaches the Tensix cores through `/dev/mem` and windows 216 to 223 of the node's L2CPU, so it has to run as root on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) sets up the card and lists which windows are taken. Each core is locked with a file (`flock`) while a program uses it, so that localities on the same node don't use it at the same time.
@@ -255,7 +255,7 @@ One Tensix core against one X280 core of the same node, for the rod (`tests/tens
 
 So one scalar Tensix core doesn't pay off for the rod: a gain needs several cores for one rod, or their vector unit.
 
-Not yet: all started localities get the same `--tensix-node`, so with localities on several nodes they all use the share of one node. One locality per node, each with its own share, is the next step.
+Localities on several nodes each find their own share (`--tensix-node=auto`). A number overrides that, and the host passes it on, so all the localities it starts would then use the same cores.
 
 In Debug builds with one locality, add `--hpx:expect-connecting-localities` if agents are moved or parked: HPX asserts that networking is on when a migrated object is called.
 

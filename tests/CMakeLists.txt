@@ -123,6 +123,9 @@ if(ACCRETIX_WITH_TENSIX AND HPX_TENSIX_TTSIM_LIBRARY)
     --lose-every=5
   )
 
+  # the share of another node than the first
+  add_demo_test(share_of_node 1 ${ttsim} --tensix-node=3 --expect-tensix=calls)
+
   # more agents than cores: 16 agents share 2 cores, the others use the CPUs
   add_demo_test(
     more_agents_than_cores 1 ${ttsim},always --tensix-cores=2
