@@ -22,8 +22,8 @@ if(NOT HPX_TENSIX_TTSIM_LIBRARY)
 endif()
 
 # rod_kernels: the kernels give the same bits on a Tensix core as on the CPU;
-# choosing_executor: the choice of the side
-foreach(test rod_kernels choosing_executor)
+# choosing_executor: the choice of the side; plate: both for the plate
+foreach(test rod_kernels choosing_executor plate)
   add_executable(${test}_test ${test}_test.cpp)
   target_link_libraries(${test}_test PRIVATE accretix_tensix)
   target_compile_options(${test}_test PRIVATE -Wall -Wextra)
