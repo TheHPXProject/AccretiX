@@ -391,7 +391,7 @@ namespace agents {
         state(agents::model const& m, hub_options const& options)
           : m(m)
           , options(options)
-          , storage(hpx::find_here())
+          , storage(hpx::find_root_locality())
           , places(static_cast<std::ptrdiff_t>(options.agents))
         {
         }
@@ -399,7 +399,10 @@ namespace agents {
         agents::model const m;
         hub_options const options;
 
-        // where parked agents are kept
+        // Where parked agents are kept. HPX's storage doesn't support
+        // migration, so it can't be created with named_target. It lives on
+        // locality 0 instead, so that parked agents outlive the hub's
+        // locality; it only holds their bytes, and runs no code of them.
         hpx::components::component_storage const storage;
 
         shared_state shared;
@@ -557,7 +560,9 @@ namespace agents {
 
     hub create_hub(model const& m, hub_options const& options)
     {
-        return hpx::new_<hub>(hpx::find_here(), m, options);
+        return hpx::new_<hub>(
+            hpx::named_target(hpx::find_here(), hpx::find_root_locality()), m,
+            options);
     }
 
     std::vector<outcome> answer_questions(

@@ -39,7 +39,14 @@ namespace agents {
         // The model that all agents share. It is either the scripted
         // replacement (choose_next_call), or a language model in the HPX
         // engine of llama.cpp, if the program was built with it.
-        struct model : hpx::components::component_base<model>
+        //
+        // It supports migration, so that it can be created with
+        // hpx::named_target: its id is managed on locality 0, wherever it
+        // lives, and the agents keep it when the model moves (to the card)
+        // or is replaced. Moving it isn't implemented yet.
+        struct model
+          : hpx::components::migration_support<
+                hpx::components::component_base<model>>
         {
             model() = default;
 

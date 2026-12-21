@@ -247,13 +247,16 @@ int hpx_main(hpx::program_options::variables_map& vm)
         options.started = started;
     }
 
-    // The model lives here, next to the hub. All agents share it: a language
-    // model if a model file is given, otherwise the scripted replacement.
+    // The model lives here, next to the hub, with its id managed on locality
+    // 0 (see server::model). All agents share it: a language model if a model
+    // file is given, otherwise the scripted replacement.
     std::string const model_file = vm["model-file"].as<std::string>();
+    auto const model_place =
+        hpx::named_target(hpx::find_here(), hpx::find_root_locality());
     agents::model const m = model_file.empty() ?
-        hpx::new_<agents::model>(hpx::find_here(),
-            vm["places"].as<std::size_t>(), vm["think-us"].as<std::int64_t>()) :
-        hpx::new_<agents::model>(hpx::find_here(), model_file,
+        hpx::new_<agents::model>(model_place, vm["places"].as<std::size_t>(),
+            vm["think-us"].as<std::int64_t>()) :
+        hpx::new_<agents::model>(model_place, model_file,
             vm["places"].as<std::size_t>(), vm["model-threads"].as<int>(),
             vm["model-grammar"].as<bool>());
 

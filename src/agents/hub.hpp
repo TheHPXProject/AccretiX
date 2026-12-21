@@ -90,8 +90,12 @@ namespace agents {
         // come at any time, from several clients and from any locality.
         //
         // It is a component, so that it can live on any locality and that
-        // agents can ask it as well.
-        struct hub : hpx::components::component_base<hub>
+        // agents can ask it as well. It supports migration, so that it can be
+        // created with hpx::named_target: its id is managed on locality 0,
+        // and outlives the hub's locality. Moving it comes later.
+        struct hub
+          : hpx::components::migration_support<
+                hpx::components::component_base<hub>>
         {
             hub();    // refers to nothing, only needed by HPX
             hub(agents::model const& m, hub_options const& options);
@@ -165,8 +169,9 @@ namespace agents {
         }
     };
 
-    // Creates a hub on this locality. The started localities of the options
-    // have to exist until the hub has finished.
+    // Creates a hub on this locality, with its id managed on locality 0. The
+    // started localities of the options have to exist until the hub has
+    // finished.
     hub create_hub(model const& m, hub_options const& options);
 
     // Lets a hub answer all questions, and waits until it is done. The outcomes
