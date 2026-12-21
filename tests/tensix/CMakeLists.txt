@@ -36,6 +36,20 @@ foreach(test rod_kernels choosing_executor plate)
   set_tests_properties(tensix.${test} PROPERTIES TIMEOUT 600)
 endforeach()
 
+# the plate's tools answer the questions about it
+add_executable(
+  plate_tools_test
+  plate_tools_test.cpp "${PROJECT_SOURCE_DIR}/src/model/plate_script.cpp"
+  ${accretix_definitions}
+)
+target_link_libraries(plate_tools_test PRIVATE accretix_tensix)
+target_compile_options(plate_tools_test PRIVATE -Wall -Wextra)
+add_test(NAME tensix.plate_tools
+         COMMAND plate_tools_test --ttsim=${HPX_TENSIX_TTSIM_LIBRARY}
+                 --questions=${PROJECT_SOURCE_DIR}/questions/plate.txt
+)
+set_tests_properties(tensix.plate_tools PROPERTIES TIMEOUT 600)
+
 # the larger rods give the same bits on a Tensix core as on the CPU: one call of
 # each size
 add_test(NAME tensix.rod_sizes COMMAND rod_crossover
@@ -44,15 +58,7 @@ add_test(NAME tensix.rod_sizes COMMAND rod_crossover
 set_tests_properties(tensix.rod_sizes PROPERTIES TIMEOUT 600)
 
 # a stopped agent gives back its Tensix core
-add_executable(
-  agent_stop_test
-  agent_stop_test.cpp
-  "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
-  "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
-  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
-  "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
-  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
-)
+add_executable(agent_stop_test agent_stop_test.cpp ${accretix_agent})
 target_link_libraries(agent_stop_test PRIVATE accretix_tensix)
 target_compile_options(agent_stop_test PRIVATE -Wall -Wextra)
 

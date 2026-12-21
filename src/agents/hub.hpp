@@ -26,6 +26,7 @@ namespace agents {
     // The last six are for tests, and show what the design can do.
     struct hub_options
     {
+        agent_kind kind;                // of all agents, see definition.hpp
         std::size_t agents = 16;        // that work at the same time
         std::size_t max_steps = 30;     // of an agent, before it gives up
         std::size_t move_every = 0;     // steps, 0: agents don't move

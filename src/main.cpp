@@ -14,6 +14,7 @@
 #include <hpx/include/process.hpp>
 #include <hpx/modules/string_util.hpp>
 
+#include "agents/definition.hpp"
 #include "agents/hub.hpp"
 #include "agents/localities.hpp"
 #include "model/model.hpp"
@@ -170,7 +171,17 @@ int hpx_main(hpx::program_options::variables_map& vm)
         return 1;
     }
 
+    std::string const kind = vm["kind"].as<std::string>();
+    agents::definition const* const definition = agents::find_definition(kind);
+    if (definition == nullptr)
+    {
+        std::printf("there are no agents of the kind '%s'\n", kind.c_str());
+        hpx::finalize();
+        return 1;
+    }
+
     agents::hub_options options;
+    options.kind = definition->kind();
     options.agents = vm["agents"].as<std::size_t>();
     options.move_every = vm["move-every"].as<std::size_t>();
     options.park_every = vm["park-every"].as<std::size_t>();
@@ -312,6 +323,8 @@ int main(int argc, char* argv[])
     desc.add_options()
         ("questions", value<std::string>()->default_value("questions/heat.txt"),
          "file with a question, its answer and the accepted error in each line")
+        ("kind", value<std::string>()->default_value("rod"),
+         "the kind of the agents, for the questions of the file: rod or plate")
         ("agents", value<std::size_t>()->default_value(16),
          "number of agents that work at the same time")
         ("places", value<std::size_t>()->default_value(4),

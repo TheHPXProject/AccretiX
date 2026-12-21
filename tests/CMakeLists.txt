@@ -24,14 +24,24 @@ set(ACCRETIX_TEST_THREADS
 # Adds a test that runs the demonstrator on the given number of localities, with
 # the given options of the demonstrator. The test is called
 # demo.<demo_prefix><name>, and gets the options in demo_options as well, if the
-# caller sets these variables (see add_demo_tests).
+# caller sets these variables (see add_demo_tests). The agents are those for the
+# rod, or for the plate if the caller sets demo_questions, a file with questions
+# about it.
 function(add_demo_test name localities)
+  if(demo_questions)
+    set(kind plate)
+    set(questions "${demo_questions}")
+  else()
+    set(kind rod)
+    set(questions "${PROJECT_SOURCE_DIR}/questions/heat.txt")
+  endif()
+
   add_test(
     NAME demo.${demo_prefix}${name}
     COMMAND
       "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:accretix> -l
-      ${localities} -t ${ACCRETIX_TEST_THREADS} -p tcp -- --questions
-      "${PROJECT_SOURCE_DIR}/questions/heat.txt" ${ARGN} ${demo_options}
+      ${localities} -t ${ACCRETIX_TEST_THREADS} -p tcp -- --kind=${kind}
+      --questions "${questions}" ${ARGN} ${demo_options}
   )
 
   # the localities of one run use fixed TCP ports on this machine
@@ -42,16 +52,9 @@ endfunction()
 
 # The definitions of the agents, and their versions. Always with the kernels on
 # the CPUs: tests/tensix has the tests of the Tensix cores.
-add_executable(
-  definition_test
-  definition_test.cpp "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
-  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
-  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
-)
+add_executable(definition_test definition_test.cpp ${accretix_definitions})
 
-target_include_directories(
-  definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-)
+target_include_directories(definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 target_link_libraries(definition_test PRIVATE HPX::hpx HPX::wrap_main)
 
@@ -60,19 +63,9 @@ target_compile_options(definition_test PRIVATE -Wall -Wextra)
 add_test(NAME definitions COMMAND definition_test --hpx:threads=1)
 
 # What all agents have in common, with an agent and the scripted model
-add_executable(
-  agent_base_test
-  agent_base_test.cpp
-  "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
-  "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
-  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
-  "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
-  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
-)
+add_executable(agent_base_test agent_base_test.cpp ${accretix_agent})
 
-target_include_directories(
-  agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-)
+target_include_directories(agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 target_link_libraries(agent_base_test PRIVATE HPX::hpx HPX::wrap_main)
 
@@ -86,9 +79,7 @@ add_test(
   COMMAND "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:agent_base_test> -l
           2 -t ${ACCRETIX_TEST_THREADS} -p tcp
 )
-set_tests_properties(
-  agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
-)
+set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
@@ -142,6 +133,14 @@ endfunction()
 
 add_demo_tests()
 
+# The agents for the plate
+set(demo_questions "${PROJECT_SOURCE_DIR}/questions/plate.txt")
+add_demo_test(plate 1)
+add_demo_test(
+  plate_move_park_lose 4 --move-every=2 --park-every=3 --lose-every=5
+)
+set(demo_questions)
+
 # The tools on Tensix cores (stage 4)
 if(ACCRETIX_WITH_TENSIX)
   add_subdirectory(tensix)
@@ -181,4 +180,24 @@ if(ACCRETIX_WITH_TENSIX AND HPX_TENSIX_TTSIM_LIBRARY)
     more_agents_than_cores 1 ${ttsim},always --tensix-cores=2
     --expect-tensix=no-core
   )
+
+  # The agents for the plate, each simulation on the Tensix side. Only the small
+  # plates, as ttsim takes too long for the others.
+  set(demo_questions "${CMAKE_CURRENT_BINARY_DIR}/small_plates.txt")
+  file(STRINGS "${PROJECT_SOURCE_DIR}/questions/plate.txt" small_plates
+       REGEX "has 16 x 16 points"
+  )
+  list(JOIN small_plates "\n" small_plates)
+  file(WRITE "${demo_questions}" "${small_plates}\n")
+  add_demo_test(plate 1 ${ttsim},always --expect-tensix=all)
+  add_demo_test(
+    plate_move_park_lose
+    4
+    ${ttsim},always
+    --expect-tensix=all
+    --move-every=2
+    --park-every=3
+    --lose-every=5
+  )
+  set(demo_questions)
 endif()

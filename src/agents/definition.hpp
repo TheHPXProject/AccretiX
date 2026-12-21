@@ -94,6 +94,9 @@ namespace agents {
     // The agent for the heated rod, see rod.cpp
     definition const& rod_definition();
 
+    // The agent for the heated plate, see plate.cpp
+    definition const& plate_definition();
+
     // All definitions, and the one with this name, or nullptr
     std::vector<definition const*> const& all_definitions();
     definition const* find_definition(std::string_view name);

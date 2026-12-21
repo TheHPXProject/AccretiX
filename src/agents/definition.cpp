@@ -42,7 +42,8 @@ namespace agents {
     // A new definition is added here
     std::vector<definition const*> const& all_definitions()
     {
-        static std::vector<definition const*> const all = {&rod_definition()};
+        static std::vector<definition const*> const all = {
+            &rod_definition(), &plate_definition()};
         return all;
     }
 
