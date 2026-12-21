@@ -42,3 +42,21 @@ add_test(NAME tensix.rod_sizes COMMAND rod_crossover
                                        --ttsim=${HPX_TENSIX_TTSIM_LIBRARY}
 )
 set_tests_properties(tensix.rod_sizes PROPERTIES TIMEOUT 600)
+
+# a stopped agent gives back its Tensix core
+add_executable(
+  agent_stop_test
+  agent_stop_test.cpp
+  "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
+  "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
+  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
+  "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
+  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
+)
+target_link_libraries(agent_stop_test PRIVATE accretix_tensix)
+target_compile_options(agent_stop_test PRIVATE -Wall -Wextra)
+
+add_test(NAME tensix.agent_stop COMMAND agent_stop_test
+                                        --ttsim=${HPX_TENSIX_TTSIM_LIBRARY}
+)
+set_tests_properties(tensix.agent_stop PROPERTIES TIMEOUT 600)
