@@ -153,9 +153,11 @@ namespace agents {
     definition const& plate_definition()
     {
         static definition const plate = {"plate", 1,
-            "Answers questions about the temperatures in a heated square plate "
-            "whose four edges keep their temperature: how warm a point is "
-            "after some steps, and when it reaches a temperature.",
+            "Answers questions about the temperatures on something flat and "
+            "square, such as a plate, whose four edges, upper, lower, left and "
+            "right, keep their temperature. A point has a row and a column. "
+            "How warm a point is after some steps, and when it reaches a "
+            "temperature.",
 
             "You answer questions about a heated square plate. Use one tool at "
             "a time. First run a simulation, then read values from its result, "

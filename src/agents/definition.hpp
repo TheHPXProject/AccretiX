@@ -72,7 +72,9 @@ namespace agents {
         std::uint32_t version;
 
         // What the agent can do. For others: whoever chooses an agent for a
-        // question reads this. The agent's own model doesn't.
+        // question reads this. The agent's own model doesn't. It should say
+        // how to recognize such a question by more than one word: with "a
+        // heated rod" alone, a model gave questions about a bar to the plate.
         char const* description;
 
         // Tells the agent's own model what to do
