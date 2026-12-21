@@ -8,6 +8,8 @@
 
 #include "model/language_model.hpp"
 
+#include "agents/definition.hpp"
+
 // llama.cpp: the model and its chat templates
 #include "chat.h"
 #include "common.h"
@@ -35,53 +37,6 @@ namespace agents {
 
     namespace {
 
-        // The tools as the model sees them. Their parameters are in the order
-        // of the arguments of tool_call (see tools.hpp). The texts stay the
-        // same from one model to the next, so that the results of different
-        // models can be compared.
-        struct parameter
-        {
-            char const* name;
-            char const* type;
-            char const* description;
-        };
-
-        struct tool
-        {
-            char const* name;
-            char const* description;
-            std::vector<parameter> parameters;
-        };
-
-        std::vector<tool> const tools = {
-            {"run_simulation",
-                "Simulates a heated rod with points 0 to 20. The two ends "
-                "keep their temperature. Returns the id of the result.",
-                {{"left", "number", "temperature of point 0"},
-                    {"right", "number", "temperature of point 20"},
-                    {"initial", "number",
-                        "temperature of all other points at step 0"}}},
-            {"read_value",
-                "Reads the temperature of one point at one time step from a "
-                "result.",
-                {{"result", "integer", "id of the result"},
-                    {"point", "integer", "0 to 20, the middle is 10"},
-                    {"step", "integer", "time step, 0 to 2000"}}},
-            {"find_step",
-                "Finds the first time step at which one point of a result "
-                "reaches a temperature.",
-                {{"result", "integer", "id of the result"},
-                    {"point", "integer", "0 to 20, the middle is 10"},
-                    {"temperature", "number", "the temperature to reach"}}},
-            {"answer", "Gives the final answer to the question.",
-                {{"value", "number", "the answer"}}},
-        };
-
-        char const* const system_prompt =
-            "You answer questions about a heated rod. Use one tool at a "
-            "time. First run a simulation, then read values from its result, "
-            "then call answer. Never guess a temperature.";
-
         // what the model is told after a reply that isn't a call of a tool
         char const* const reminder =
             "Continue with a tool. If you know the result, call answer.";
@@ -89,22 +44,12 @@ namespace agents {
         // the most tokens of one reply: enough for one call of a tool
         constexpr std::int32_t max_reply_tokens = 256;
 
-        tool const* find_tool(std::string const& name)
-        {
-            for (tool const& t : tools)
-            {
-                if (name == t.name)
-                    return &t;
-            }
-            return nullptr;
-        }
-
         // the tools as llama.cpp's chat templates take them: with a JSON
         // schema of their parameters
-        std::vector<common_chat_tool> chat_tools()
+        std::vector<common_chat_tool> chat_tools(definition const& d)
         {
             std::vector<common_chat_tool> result;
-            for (tool const& t : tools)
+            for (tool const& t : d.tools)
             {
                 common_json properties = common_json::object();
                 common_json required = common_json::array();
@@ -128,10 +73,10 @@ namespace agents {
         }
 
         // The arguments of a call as JSON, with the names of the parameters
-        std::string to_arguments(tool_call const& call)
+        std::string to_arguments(definition const& d, tool_call const& call)
         {
             common_json arguments = common_json::object();
-            if (tool const* t = find_tool(call.name))
+            if (tool const* t = d.find_tool(call.name))
             {
                 for (std::size_t i = 0;
                     i != t->parameters.size() && i != call.arguments.size();
@@ -234,33 +179,33 @@ namespace agents {
             return result;
         }
 
-        // What a tool gave back, as the model sees it: the same keys as in
-        // the trial of small models
-        std::string to_result(step const& s)
+        // What a tool gave back, as the model sees it. The definition of the
+        // tool has the name of the result, and how it is rounded.
+        std::string to_result(definition const& d, step const& s)
         {
             common_json result = common_json::object();
             if (!s.error.empty())
                 result["error"] = s.error;
-            else if (s.call.name == "run_simulation")
-                result["result"] = s.result;
-            else if (s.call.name == "read_value")
-                result["temperature"] = std::round(s.result * 100) / 100;
-            else if (s.call.name == "find_step")
-                result["step"] = s.result;
-            else
-                result["value"] = s.result;
+            else if (tool const* t = d.find_tool(s.call.name))
+            {
+                double const scale = std::pow(10, t->decimals);
+                result[t->result_name] = t->decimals < 0 ?
+                    s.result :
+                    std::round(s.result * scale) / scale;
+            }
             return result.dump();
         }
 
         // The conversation as messages of a chat: the question, and for each
         // step the call of the model and the result of the tool
-        std::vector<common_chat_msg> to_messages(conversation const& c)
+        std::vector<common_chat_msg> to_messages(
+            definition const& d, conversation const& c)
         {
             std::vector<common_chat_msg> messages;
 
             common_chat_msg system;
             system.role = "system";
-            system.content = system_prompt;
+            system.content = d.instructions;
             messages.push_back(std::move(system));
 
             common_chat_msg user;
@@ -291,14 +236,14 @@ namespace agents {
                 common_chat_msg assistant;
                 assistant.role = "assistant";
                 assistant.tool_calls.push_back(
-                    {s.call.name, to_arguments(s.call), id});
+                    {s.call.name, to_arguments(d, s.call), id});
                 messages.push_back(std::move(assistant));
 
                 common_chat_msg result;
                 result.role = "tool";
                 result.tool_name = s.call.name;
                 result.tool_call_id = id;
-                result.content = to_result(s);
+                result.content = to_result(d, s);
                 messages.push_back(std::move(result));
             }
             return messages;
@@ -321,7 +266,6 @@ namespace agents {
         llama_context* context = nullptr;
         llama_vocab const* vocab = nullptr;
         common_chat_templates_ptr templates;
-        std::vector<common_chat_tool> tools = chat_tools();
 
         // the engine, and the HPX task that runs it
         std::optional<engine> decoder;
@@ -404,10 +348,12 @@ namespace agents {
 
     tool_call language_model::next_call(conversation const& c)
     {
+        definition const& d = get_definition(c.kind);
+
         // the chat, with the tools, as the template of the model writes it
         common_chat_templates_inputs inputs;
-        inputs.messages = to_messages(c);
-        inputs.tools = impl_->tools;
+        inputs.messages = to_messages(d, c);
+        inputs.tools = chat_tools(d);
         inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
         inputs.parallel_tool_calls = false;
         inputs.enable_thinking = false;
@@ -467,7 +413,7 @@ namespace agents {
             static std::regex const named(R"re("name"\s*:\s*"([a-z_]+)")re");
             if (std::regex_search(reply.text, name, named))
             {
-                if (tool const* t = find_tool(name[1].str()))
+                if (tool const* t = d.find_tool(name[1].str()))
                 {
                     return {t->name, from_expressions(*t, reply.text)};
                 }
@@ -479,7 +425,7 @@ namespace agents {
             return {};
 
         common_chat_tool_call const& call = message.tool_calls.front();
-        tool const* t = find_tool(call.name);
+        tool const* t = d.find_tool(call.name);
         if (t == nullptr)
             return {call.name, {}};
         return {call.name, from_arguments(*t, call.arguments)};

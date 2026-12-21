@@ -8,7 +8,7 @@
 
 #include "agents/agent.hpp"
 
-#include "tools/tools.hpp"
+#include "agents/definition.hpp"
 
 #include <utility>
 
@@ -23,6 +23,10 @@ namespace agents::server {
     {
         if (!conversation_.is_done())
         {
+            // What this kind of agent can do. Checks the version, too: the
+            // agent may come from another locality.
+            definition const& d = get_definition(conversation_.kind);
+
             // Think. The model can be on another locality, and takes its time.
             // This thread is suspended meanwhile and uses no core, so many
             // agents can wait at the same time.
@@ -30,7 +34,7 @@ namespace agents::server {
 
             // Act. The tool runs here, where the agent lives, and its kernel
             // on a Tensix core of this locality if it has one.
-            step s = run_tool(conversation_, std::move(call), kernels_);
+            step s = run_tool(d, conversation_, std::move(call), kernels_);
 
             // Remember, also where it was done.
             s.locality = hpx::get_locality_id();

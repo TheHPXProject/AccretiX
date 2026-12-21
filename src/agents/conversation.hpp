@@ -20,12 +20,22 @@
 
 namespace agents {
 
+    // What kind of agent it is, and the version of that kind: the name and the
+    // version of its definition (see definition.hpp). An agent keeps both for
+    // its whole life. They are sent and saved with it, so that it is never
+    // continued by a program that knows this kind in another version.
+    struct agent_kind
+    {
+        std::string name;
+        std::uint32_t version = 0;    // the first version is 1
+    };
+
     // A call of a tool, as a model asks for it. Nothing is checked here, as a
-    // real model can ask for anything. See run_tool.
+    // real model can ask for anything. See run_tool in definition.hpp.
     struct tool_call
     {
-        std::string name;                 // see tools.hpp
-        std::vector<double> arguments;    // in the order of tools.hpp
+        std::string name;                 // see definition.hpp
+        std::vector<double> arguments;    // in the order of its parameters
     };
 
     // Where the kernel of a tool ran (see tools.hpp): the tools run_simulation
@@ -54,13 +64,15 @@ namespace agents {
                                  // and AccretiX is built with Tensix cores
     };
 
-    // The whole state of an agent: its question, and what it has done so far.
+    // The whole state of an agent: what kind it is, its question, and what it
+    // has done so far.
     //
     // This is all that is needed to continue the work, on any locality and by a
     // new agent if the old one is lost. Data that can be calculated again, like
     // the results of simulations, isn't a part of it. This keeps it small.
     struct conversation
     {
+        agent_kind kind;
         std::string question;
         std::vector<step> steps;
 

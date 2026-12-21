@@ -40,6 +40,25 @@ function(add_demo_test name localities)
   )
 endfunction()
 
+# The definitions of the agents, and their versions. Always with the kernels on
+# the CPUs: tests/tensix has the tests of the Tensix cores.
+add_executable(
+  definition_test
+  definition_test.cpp "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
+  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
+  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
+)
+
+target_include_directories(
+  definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
+)
+
+target_link_libraries(definition_test PRIVATE HPX::hpx HPX::wrap_main)
+
+target_compile_options(definition_test PRIVATE -Wall -Wextra)
+
+add_test(NAME definitions COMMAND definition_test --hpx:threads=1)
+
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
 # Supervision takes a locality for gone after 2 s without an answer, instead of

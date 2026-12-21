@@ -11,6 +11,7 @@
 
 #include "agents/agent.hpp"
 #include "agents/conversation.hpp"
+#include "agents/definition.hpp"
 #include "model/model.hpp"
 
 #include <atomic>
@@ -231,6 +232,7 @@ namespace agents {
         {
             outcome o;
             conversation& c = o.history;    // the latest state of the agent
+            c.kind = rod_definition().kind();
             c.question = question;
 
             // empty while there is no agent: at the start, and after one was
