@@ -49,9 +49,7 @@ add_executable(
   "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
 )
 
-target_include_directories(
-  definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-)
+target_include_directories(definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 target_link_libraries(definition_test PRIVATE HPX::hpx HPX::wrap_main)
 
@@ -70,9 +68,7 @@ add_executable(
   "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
 )
 
-target_include_directories(
-  agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-)
+target_include_directories(agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
 target_link_libraries(agent_base_test PRIVATE HPX::hpx HPX::wrap_main)
 
@@ -86,9 +82,7 @@ add_test(
   COMMAND "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:agent_base_test> -l
           2 -t ${ACCRETIX_TEST_THREADS} -p tcp
 )
-set_tests_properties(
-  agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
-)
+set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
