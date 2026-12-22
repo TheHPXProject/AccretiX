@@ -49,12 +49,12 @@ namespace agents {
         // Nothing is calculated yet, the rod only gets a number. The same rod
         // always gives the same temperatures, so read_value can calculate them
         // when they are needed.
-        void run_simulation(conversation const& c, step& s, kernel_runner&)
+        void run_simulation(conversation const& c, step& s, services&)
         {
             s.result = static_cast<double>(get_rods(c).size());
         }
 
-        void read_value(conversation const& c, step& s, kernel_runner& kernels)
+        void read_value(conversation const& c, step& s, services& available)
         {
             auto const& a = s.call.arguments;
             auto const rods = get_rods(c);
@@ -69,14 +69,14 @@ namespace agents {
                 value_at const kernel{rods[static_cast<std::size_t>(a[0])],
                     static_cast<std::uint32_t>(a[1]),
                     static_cast<std::uint32_t>(a[2])};
-                s.result = kernels.run(kernel, s);
+                s.result = available.kernels.run(kernel, s);
             }
         }
 
         // The first step at which the point has reached the temperature, from
         // below or from above. A model can't search for it well by reading
         // values one by one.
-        void find_step(conversation const& c, step& s, kernel_runner& kernels)
+        void find_step(conversation const& c, step& s, services& available)
         {
             auto const& a = s.call.arguments;
             auto const rods = get_rods(c);
@@ -88,7 +88,7 @@ namespace agents {
             {
                 first_step const kernel{rods[static_cast<std::size_t>(a[0])],
                     static_cast<std::uint32_t>(a[1]), static_cast<float>(a[2])};
-                found_step const r = kernels.run(kernel, s);
+                found_step const r = available.kernels.run(kernel, s);
                 if (r.found)
                     s.result = static_cast<double>(r.step);
                 else

@@ -5,17 +5,12 @@
 # file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 # The program: the hub, the agents, the tools, and the model
-add_executable(
-  accretix main.cpp agents/hub.cpp agents/localities.cpp ${accretix_agent}
-)
+add_executable(accretix main.cpp ${accretix_agent})
 
 # the sources include each other as "agents/agent.hpp" and so on
 target_include_directories(accretix PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
-target_link_libraries(
-  accretix PRIVATE HPX::hpx HPX::component_storage_component
-                   HPX::process_component HPX::supervision_dispatch_component
-)
+target_link_libraries(accretix PRIVATE ${accretix_agent_libraries})
 
 target_compile_options(accretix PRIVATE -Wall -Wextra)
 

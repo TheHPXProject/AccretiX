@@ -34,8 +34,12 @@ namespace agents {
     // real model can ask for anything. See run_tool in definition.hpp.
     struct tool_call
     {
-        std::string name;                 // see definition.hpp
-        std::vector<double> arguments;    // in the order of its parameters
+        std::string name;    // see definition.hpp
+
+        // The numbers and the texts, each in the order of the parameters of
+        // the tool that take them
+        std::vector<double> arguments;
+        std::vector<std::string> texts = {};
     };
 
     // Where the kernel of a tool ran (see tools.hpp): the tools run_simulation
@@ -75,6 +79,11 @@ namespace agents {
         agent_kind kind;
         std::string question;
         std::vector<step> steps;
+
+        // The hub numbers the questions it takes, from 1, in the order it gets
+        // them. 0: not asked through a hub. A coordinator gives it with the
+        // questions it asks itself (see question_key in hub.hpp).
+        std::uint64_t number = 0;
 
         // The last step of an agent is a valid call of the tool "answer".
         bool is_done() const

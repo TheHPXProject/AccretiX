@@ -100,7 +100,7 @@ namespace agents {
         }
 
         // Nothing is calculated yet, the plate only gets a number
-        void run_simulation(conversation const& c, step& s, kernel_runner&)
+        void run_simulation(conversation const& c, step& s, services&)
         {
             double const points = s.call.arguments[5];
             if (!is_index(points, max_plate_points + 1) ||
@@ -110,7 +110,7 @@ namespace agents {
                 s.result = static_cast<double>(get_plates(c).size());
         }
 
-        void read_value(conversation const& c, step& s, kernel_runner&)
+        void read_value(conversation const& c, step& s, services&)
         {
             auto const& a = s.call.arguments;
             auto const plates = get_plates(c);
@@ -128,7 +128,7 @@ namespace agents {
             }
         }
 
-        void find_step(conversation const& c, step& s, kernel_runner&)
+        void find_step(conversation const& c, step& s, services&)
         {
             auto const& a = s.call.arguments;
             auto const plates = get_plates(c);

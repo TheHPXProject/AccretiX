@@ -13,12 +13,17 @@
 
 #pragma once
 
+#include <hpx/hpx.hpp>
+
 #include "agents/conversation.hpp"
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace agents {
@@ -26,9 +31,6 @@ namespace agents {
     // The last six are for tests, and show what the design can do.
     struct hub_options
     {
-        agent_kind kind;                // of all agents, see definition.hpp;
-                                        // empty: the model decides for each
-                                        // question, see router.hpp
         std::size_t agents = 16;        // that work at the same time
         std::size_t max_steps = 30;     // of an agent, before it gives up
         std::size_t move_every = 0;     // steps, 0: agents don't move
@@ -65,9 +67,118 @@ namespace agents {
         std::vector<std::string> reasons;
     };
 
-    // Creates an agent for each question, and waits until all have ended. The
-    // outcomes have the same order as the questions.
+    // Identifies a question that a coordinator asks, so that it is asked only
+    // once. If the coordinator is lost and continued by a new one, the same
+    // question gets the same answer, and the agent that works on it goes on.
+    struct question_key
+    {
+        // The number of the coordinator's own question (conversation::number).
+        // 0: no key, the question is asked each time.
+        std::uint64_t owner = 0;
+
+        // Tells the questions of one coordinator apart, for instance the name
+        // of its tool and its question
+        std::string name;
+    };
+
+    namespace server {
+
+        // Answers questions as long as it exists. For each one it creates an
+        // agent, and looks after it until the answer is there. Questions can
+        // come at any time, from several clients and from any locality.
+        //
+        // It is a component, so that it can live on any locality and that
+        // agents can ask it as well.
+        struct hub : hpx::components::component_base<hub>
+        {
+            hub();    // refers to nothing, only needed by HPX
+            hub(agents::model const& m, hub_options const& options);
+
+            // Doesn't wait for anything, call finish() before
+            ~hub();
+
+            // see the client below
+            hpx::future<outcome> ask(
+                std::string question, agent_kind kind, question_key key);
+            void finish();
+
+            HPX_DEFINE_COMPONENT_ACTION(hub, ask)
+            HPX_DEFINE_COMPONENT_ACTION(hub, finish)
+
+        private:
+            struct state;
+
+            // The threads that answer the questions own it as well, so it is
+            // still there when the last one of them ends
+            std::shared_ptr<state> state_;
+        };
+    }    // namespace server
+
+    // The client: refers to a hub on any locality, and can be copied freely
+    class hub : public hpx::components::client_base<hub, server::hub>
+    {
+        using base_type = hpx::components::client_base<hub, server::hub>;
+
+    public:
+        hub() = default;
+        hub(hpx::future<hpx::id_type>&& id)
+          : base_type(std::move(id))
+        {
+        }
+        explicit hub(hpx::id_type const& id)
+          : base_type(id)
+        {
+        }
+
+        // Asks a question, and returns at once. If the hub has as many agents
+        // at work as its options allow, the question waits until one of them
+        // has ended. Coordinators (definition::coordinates) don't count, as
+        // they mostly wait for the agents they ask.
+        //
+        // \param kind  the kind of the agent, for instance if whoever asks has
+        //              chosen it. Empty: the model decides, see router.hpp
+        // \param key   for the questions of a coordinator: if the hub has a
+        //              question with this key, it gives its answer again
+        //              instead of asking it once more. It forgets the key when
+        //              the question of the owner has ended. A key is ignored if
+        //              the hub has no open question with the owner's number.
+        //
+        // The question is answered also if the returned future is dropped. The
+        // future holds an error if finish() was called before, or if the hub
+        // has no agent of the kind, or in another version.
+        hpx::future<outcome> ask(std::string question, agent_kind kind = {},
+            question_key key = {}) const
+        {
+            return hpx::async<server::hub::ask_action>(this->get_id(),
+                std::move(question), std::move(kind), std::move(key));
+        }
+
+        // The hub takes no more questions. The returned future becomes ready
+        // once all questions are answered, and the localities that are leaving
+        // or starting have done so. It holds the first error of the latter, for
+        // instance if a new locality didn't start.
+        hpx::future<void> finish() const
+        {
+            return hpx::async<server::hub::finish_action>(this->get_id());
+        }
+    };
+
+    // Creates a hub on this locality.
+    //
+    // It has to be here, as the options refer to the localities that were
+    // started here. They have to exist until the hub has finished.
+    hub create_hub(model const& m, hub_options const& options);
+
+    // Lets a hub answer all questions, and waits until it is done. The outcomes
+    // have the same order as the questions.
+    //
+    // \param kind  of all agents. Empty: the model decides for each question
     std::vector<outcome> answer_questions(
-        std::vector<std::string> const& questions, model const& m,
-        hub_options const& options);
+        std::vector<std::string> const& questions, agent_kind const& kind,
+        model const& m, hub_options const& options);
 }    // namespace agents
+
+HPX_REGISTER_ACTION_DECLARATION(
+    agents::server::hub::ask_action, agents_hub_ask_action)
+HPX_REGISTER_ACTION_DECLARATION(
+    agents::server::hub::finish_action, agents_hub_finish_action)

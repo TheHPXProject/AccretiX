@@ -16,7 +16,7 @@
 #pragma once
 
 #include "agents/conversation.hpp"
-#include "tools/tools.hpp"
+#include "agents/services.hpp"
 
 #include <cstdint>
 #include <string_view>
@@ -25,12 +25,15 @@
 namespace agents {
 
     // A parameter of a tool, as the model sees it. The type is one of JSON
-    // schema: "number" or "integer".
+    // schema: "number", "integer" or "string".
     struct parameter
     {
         char const* name;
         char const* type;
         char const* description;
+
+        // whether it takes a text, otherwise it takes a number
+        bool is_text() const;
     };
 
     // A tool: what the model reads about it, and the function that runs it.
@@ -41,7 +44,7 @@ namespace agents {
         char const* name;
         char const* description;
 
-        // in the order of tool_call::arguments
+        // in the order of tool_call::arguments and tool_call::texts
         std::vector<parameter> parameters;
 
         // What the result is called when the model gets it, and to how many
@@ -51,12 +54,12 @@ namespace agents {
         int decimals;
 
         // Runs the tool: sets the result or the error of the step, whose call
-        // has the right number of arguments, all of them finite. The
-        // conversation has the steps before this one.
+        // has the right number of arguments, all of them finite, and of texts,
+        // none of them empty. The conversation has the steps before this one.
         //
         // A wrong call must not throw: the model sees the error, and can try
         // again.
-        void (*run)(conversation const& c, step& s, kernel_runner& kernels);
+        void (*run)(conversation const& c, step& s, services& available);
     };
 
     // A kind of agent
@@ -82,6 +85,11 @@ namespace agents {
 
         std::vector<tool> tools;
 
+        // Whether its tools ask other agents. Such an agent mostly waits for
+        // them, so the hub doesn't count it among those that work at the same
+        // time: it would take the places of the agents it waits for.
+        bool coordinates = false;
+
         // The name and the version, for the conversations of new agents
         agent_kind kind() const;
 
@@ -98,6 +106,10 @@ namespace agents {
 
     // The agent for the heated plate, see plate.cpp
     definition const& plate_definition();
+
+    // The agent for questions that need several of the others, which it asks, see
+    // coordinator.cpp
+    definition const& coordinator_definition();
 
     // All kinds of agents that answer questions, and the one with this name, or
     // nullptr
@@ -117,9 +129,9 @@ namespace agents {
     // A wrong call doesn't throw, as it isn't an error of the program. It gives
     // a step with an error text. The model sees that and can try again.
     //
-    // \param d        the definition of the agent, which has the tool
-    // \param c        the conversation so far
-    // \param kernels  runs the kernels of the tool
+    // \param d          the definition of the agent, which has the tool
+    // \param c          the conversation so far
+    // \param available  what the tool can use
     step run_tool(definition const& d, conversation const& c, tool_call call,
-        kernel_runner& kernels);
+        services& available);
 }    // namespace agents

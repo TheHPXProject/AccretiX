@@ -104,6 +104,7 @@ endif()
 # The kinds of agents with their tools, and an agent with the scripted model.
 # The tests are built from these sources, too. A new definition is added here.
 set(accretix_definitions
+    "${PROJECT_SOURCE_DIR}/src/agents/coordinator.cpp"
     "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
     "${PROJECT_SOURCE_DIR}/src/agents/plate.cpp"
     "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
@@ -111,9 +112,19 @@ set(accretix_definitions
     "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
 )
 set(accretix_agent
-    ${accretix_definitions} "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
+    ${accretix_definitions}
+    "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
+    "${PROJECT_SOURCE_DIR}/src/agents/hub.cpp"
+    "${PROJECT_SOURCE_DIR}/src/agents/localities.cpp"
     "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
+    "${PROJECT_SOURCE_DIR}/src/model/coordinator_script.cpp"
+    "${PROJECT_SOURCE_DIR}/src/model/find_numbers.cpp"
     "${PROJECT_SOURCE_DIR}/src/model/plate_script.cpp"
+)
+# what everything built from accretix_agent links: the hub needs these
+set(accretix_agent_libraries
+    HPX::hpx HPX::component_storage_component HPX::process_component
+    HPX::supervision_dispatch_component
 )
 
 add_subdirectory(src)

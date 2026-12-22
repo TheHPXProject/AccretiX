@@ -79,105 +79,117 @@ namespace agents {
             common_json arguments = common_json::object();
             if (tool const* t = d.find_tool(call.name))
             {
-                for (std::size_t i = 0;
-                    i != t->parameters.size() && i != call.arguments.size();
-                    ++i)
+                auto number = call.arguments.begin();
+                auto text = call.texts.begin();
+                for (parameter const& p : t->parameters)
                 {
-                    arguments[t->parameters[i].name] = call.arguments[i];
+                    if (p.is_text())
+                    {
+                        if (text != call.texts.end())
+                            arguments[p.name] = *text++;
+                    }
+                    else if (number != call.arguments.end())
+                    {
+                        arguments[p.name] = *number++;
+                    }
                 }
             }
             return arguments.dump();
         }
 
-        // The arguments of a call of the model, in the order of the
-        // parameters. A missing or wrong argument is not a number, which
-        // run_tool reports.
-        std::vector<double> from_arguments(
-            tool const& t, std::string const& text)
+        // A number of the arguments, or not a number if there is none
+        double to_number(common_json const& value)
         {
-            double const missing = std::numeric_limits<double>::quiet_NaN();
-            std::vector<double> result(t.parameters.size(), missing);
-
-            common_json const arguments = common_json::parse_no_throw(text);
-            if (!arguments.is_object())
-                return result;
-
-            for (std::size_t i = 0; i != t.parameters.size(); ++i)
+            if (value.is_number())
+                return value.get<double>();
+            if (value.is_string())
             {
-                char const* name = t.parameters[i].name;
-                if (!arguments.contains(name))
-                    continue;
-
-                common_json const& value = arguments.at(name);
-                if (value.is_number())
+                // models sometimes quote numbers
+                try
                 {
-                    result[i] = value.get<double>();
+                    return std::stod(value.get<std::string>());
                 }
-                else if (value.is_string())
+                catch (std::exception const&)
                 {
-                    // models sometimes quote numbers
-                    try
-                    {
-                        result[i] = std::stod(value.get<std::string>());
-                    }
-                    catch (std::exception const&)
-                    {
-                    }
                 }
             }
-            return result;
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+
+        // The call with the arguments that the model gave, in the order of the
+        // parameters. For a missing or wrong one the call has something that
+        // isn't a number, or an empty text, which run_tool reports.
+        tool_call from_arguments(tool const& t, std::string const& text)
+        {
+            common_json arguments = common_json::parse_no_throw(text);
+            if (!arguments.is_object())
+                arguments = common_json::object();
+
+            tool_call call{t.name, {}};
+            for (parameter const& p : t.parameters)
+            {
+                common_json const value = arguments.contains(p.name) ?
+                    arguments.at(p.name) :
+                    common_json();
+                if (!p.is_text())
+                    call.arguments.push_back(to_number(value));
+                else if (value.is_string())
+                    call.texts.push_back(value.get<std::string>());
+                else
+                    call.texts.emplace_back();
+            }
+            return call;
         }
 
         // The arguments of a reply that isn't valid JSON, because the model
         // wrote arithmetic where a number should be: {"value": 45.46 - 12.74}.
         // The intent is clear, so a number, or two numbers with one of + - * /
         // between them, is taken as the value of an argument. Anything else
-        // stays not a number.
-        std::vector<double> from_expressions(
-            tool const& t, std::string const& text)
+        // stays not a number, and texts stay empty.
+        tool_call from_expressions(tool const& t, std::string const& text)
         {
             double const missing = std::numeric_limits<double>::quiet_NaN();
-            std::vector<double> result(t.parameters.size(), missing);
 
             // a number, and optionally an operator and a second number
             std::string const number = R"((-?\d+(?:\.\d+)?))";
             std::string const operation =
                 R"((?:\s*([-+*/])\s*)" + number + ")?";
-            for (std::size_t i = 0; i != t.parameters.size(); ++i)
-            {
-                std::regex const argument("\"" +
-                    std::string(t.parameters[i].name) + R"("\s*:\s*)" + number +
-                    operation);
+
+            auto const evaluate = [&](parameter const& p) {
+                std::regex const argument("\"" + std::string(p.name) +
+                    R"("\s*:\s*)" + number + operation);
 
                 std::smatch m;
                 if (!std::regex_search(text, m, argument))
-                    continue;
+                    return missing;
 
                 double const a = std::stod(m[1].str());
                 if (!m[2].matched)
-                {
-                    result[i] = a;
-                    continue;
-                }
+                    return a;
 
                 double const b = std::stod(m[3].str());
                 switch (m[2].str()[0])
                 {
                 case '+':
-                    result[i] = a + b;
-                    break;
+                    return a + b;
                 case '-':
-                    result[i] = a - b;
-                    break;
+                    return a - b;
                 case '*':
-                    result[i] = a * b;
-                    break;
+                    return a * b;
                 default:
-                    result[i] = b != 0 ? a / b : missing;
-                    break;
+                    return b != 0 ? a / b : missing;
                 }
+            };
+
+            tool_call call{t.name, {}};
+            for (parameter const& p : t.parameters)
+            {
+                if (p.is_text())
+                    call.texts.emplace_back();
+                else
+                    call.arguments.push_back(evaluate(p));
             }
-            return result;
+            return call;
         }
 
         // What a tool gave back, as the model sees it. The definition of the
@@ -417,7 +429,7 @@ namespace agents {
             {
                 if (tool const* t = d.find_tool(name[1].str()))
                 {
-                    return {t->name, from_expressions(*t, reply.text)};
+                    return from_expressions(*t, reply.text);
                 }
             }
             return {};
@@ -430,6 +442,6 @@ namespace agents {
         tool const* t = d.find_tool(call.name);
         if (t == nullptr)
             return {call.name, {}};
-        return {call.name, from_arguments(*t, call.arguments)};
+        return from_arguments(*t, call.arguments);
     }
 }    // namespace agents

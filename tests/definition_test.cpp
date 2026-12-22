@@ -106,10 +106,10 @@ namespace {
     {
         agents::definition const& rod = agents::rod_definition();
         agents::conversation const c{rod.kind(), "", {}};
-        agents::kernel_runner kernels;
+        agents::services available;
 
         auto const error = [&](agents::tool_call const& call) {
-            return agents::run_tool(rod, c, call, kernels).error;
+            return agents::run_tool(rod, c, call, available).error;
         };
 
         HPX_TEST(error({"run_simulation", {1, 2, 3}}).empty());
@@ -122,6 +122,52 @@ namespace {
 
         // there is no simulation yet to read from
         HPX_TEST(!error({"read_value", {0, 1, 2}}).empty());
+    }
+
+    // A tool can take texts next to numbers, each in the order of its parameters
+    void test_texts()
+    {
+        agents::definition const d = {"test", 1, "", "",
+            {{"ask", "",
+                {{"question", "string", ""}, {"tries", "integer", ""},
+                    {"hint", "string", ""}},
+                "length", -1,
+                [](agents::conversation const&, agents::step& s,
+                    agents::services&) {
+                    s.result = s.call.arguments[0] *
+                        static_cast<double>(
+                            s.call.texts[0].size() + s.call.texts[1].size());
+                }}}};
+        agents::conversation const c{d.kind(), "", {}};
+        agents::services available;
+        auto const run = [&](agents::tool_call const& call) {
+            return agents::run_tool(d, c, call, available);
+        };
+
+        agents::step const s = run({"ask", {2}, {"abc", "de"}});
+        HPX_TEST(s.error.empty());
+        HPX_TEST_EQ(s.result, 10.0);
+
+        // a text less, a number less, an empty text
+        HPX_TEST(!run({"ask", {2}, {"abc"}}).error.empty());
+        HPX_TEST(!run({"ask", {}, {"abc", "de"}}).error.empty());
+        HPX_TEST(!run({"ask", {2}, {"abc", ""}}).error.empty());
+
+        // a text for a tool that takes none
+        HPX_TEST(!agents::run_tool(
+            agents::rod_definition(), c, {"answer", {42}, {"abc"}}, available)
+                .error.empty());
+
+        // the texts are sent with an agent
+        agents::conversation const sent{d.kind(), "", {s}};
+        std::vector<char> buffer;
+        hpx::serialization::output_archive out(buffer);
+        out << sent;
+
+        agents::conversation received;
+        hpx::serialization::input_archive in(buffer);
+        in >> received;
+        HPX_TEST(received.steps.at(0).call.texts == s.call.texts);
     }
 
     // The model decides which kind of agent a question is for
@@ -176,6 +222,7 @@ int main()
     test_versions();
     test_serialization();
     test_wrong_calls();
+    test_texts();
     test_routing();
     return hpx::util::report_errors();
 }

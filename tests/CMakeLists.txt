@@ -62,12 +62,24 @@ target_compile_options(definition_test PRIVATE -Wall -Wextra)
 
 add_test(NAME definitions COMMAND definition_test --hpx:threads=1)
 
+# The agent that asks others, without a hub
+add_executable(coordinator_test coordinator_test.cpp ${accretix_agent})
+target_include_directories(coordinator_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(coordinator_test PRIVATE ${accretix_agent_libraries})
+target_compile_options(coordinator_test PRIVATE -Wall -Wextra)
+add_test(NAME coordinator
+         COMMAND coordinator_test --hpx:threads=2
+                 --questions=${PROJECT_SOURCE_DIR}/questions/both.txt
+)
+
 # What all agents have in common, with an agent and the scripted model
 add_executable(agent_base_test agent_base_test.cpp ${accretix_agent})
 
 target_include_directories(agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
-target_link_libraries(agent_base_test PRIVATE HPX::hpx HPX::wrap_main)
+target_link_libraries(
+  agent_base_test PRIVATE ${accretix_agent_libraries} HPX::wrap_main
+)
 
 target_compile_options(agent_base_test PRIVATE -Wall -Wextra)
 
@@ -80,6 +92,27 @@ add_test(
           2 -t ${ACCRETIX_TEST_THREADS} -p tcp
 )
 set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
+# The hub, with questions of several clients at the same time
+add_executable(hub_test hub_test.cpp ${accretix_agent})
+
+target_include_directories(hub_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
+target_link_libraries(
+  hub_test PRIVATE ${accretix_agent_libraries} HPX::wrap_main
+)
+
+target_compile_options(hub_test PRIVATE -Wall -Wextra)
+
+add_test(NAME hub COMMAND hub_test --hpx:threads=2)
+
+# and with agents on the other locality
+add_test(NAME hub_moved
+         COMMAND "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:hub_test> -l
+                 2 -t ${ACCRETIX_TEST_THREADS} -p tcp
+)
+set_tests_properties(hub hub_moved PROPERTIES TIMEOUT 120)
+set_tests_properties(hub_moved PROPERTIES RUN_SERIAL TRUE)
 
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
@@ -148,6 +181,16 @@ set(demo_questions "${PROJECT_SOURCE_DIR}/questions/mixed.txt")
 add_demo_test(routing 1)
 add_demo_test(
   routing_move_park_lose 4 --move-every=2 --park-every=3 --lose-every=2
+)
+
+# Questions about a rod and a plate: the coordinator asks agents of both kinds
+# through the hub. With one place it works only if coordinators take none. A
+# coordinator that is lost asks its questions again, and gets the same answers.
+set(demo_questions "${PROJECT_SOURCE_DIR}/questions/both.txt")
+add_demo_test(coordinator 1)
+add_demo_test(coordinator_one_place 1 --agents=1)
+add_demo_test(
+  coordinator_move_park_lose 4 --move-every=2 --park-every=3 --lose-every=2
 )
 set(demo_questions)
 
