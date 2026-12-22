@@ -102,9 +102,10 @@ namespace agents {
     definition const& rod_definition()
     {
         static definition const rod = {"rod", 1,
-            "Answers questions about the temperatures in a heated rod whose "
-            "ends keep their temperature: how warm a point is after some "
-            "steps, and when it reaches a temperature.",
+            "Answers questions about the temperatures along something long and "
+            "thin, such as a rod, whose two ends, left and right, keep their "
+            "temperature. A point has one number. How warm a point is after "
+            "some steps, and when it reaches a temperature.",
 
             "You answer questions about a heated rod. Use one tool at a "
             "time. First run a simulation, then read values from its result, "

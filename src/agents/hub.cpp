@@ -12,6 +12,7 @@
 #include "agents/agent.hpp"
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
+#include "agents/router.hpp"
 #include "model/model.hpp"
 
 #include <atomic>
@@ -231,8 +232,20 @@ namespace agents {
         {
             outcome o;
             conversation& c = o.history;    // the latest state of the agent
-            c.kind = rod_definition().kind();
+            c.kind = options.kind;
             c.question = question;
+
+            // The decision is made once. It stays in the conversation, also
+            // when the agent moves or is lost.
+            if (c.kind.name.empty())
+            {
+                o.routing = route(question,
+                    [&m](conversation const& r) { return m.ask(r).get(); });
+                definition const* const d = get_decision(o.routing);
+                if (d == nullptr)
+                    return o;
+                c.kind = d->kind();
+            }
 
             // empty while there is no agent: at the start, and after one was
             // lost

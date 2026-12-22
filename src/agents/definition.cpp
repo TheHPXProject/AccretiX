@@ -6,6 +6,8 @@
 
 #include "agents/definition.hpp"
 
+#include "agents/router.hpp"
+
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -42,7 +44,8 @@ namespace agents {
     // A new definition is added here
     std::vector<definition const*> const& all_definitions()
     {
-        static std::vector<definition const*> const all = {&rod_definition()};
+        static std::vector<definition const*> const all = {
+            &rod_definition(), &plate_definition()};
         return all;
     }
 
@@ -58,7 +61,9 @@ namespace agents {
 
     definition const& get_definition(agent_kind const& kind)
     {
-        definition const* d = find_definition(kind.name);
+        definition const* d = kind.name == router_definition().name ?
+            &router_definition() :
+            find_definition(kind.name);
         if (d == nullptr)
         {
             throw std::runtime_error(

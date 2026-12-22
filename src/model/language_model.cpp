@@ -40,6 +40,7 @@ namespace agents {
         // what the model is told after a reply that isn't a call of a tool
         char const* const reminder =
             "Continue with a tool. If you know the result, call answer.";
+        char const* const router_reminder = "Call one of the tools.";
 
         // the most tokens of one reply: enough for one call of a tool
         constexpr std::int32_t max_reply_tokens = 256;
@@ -226,7 +227,8 @@ namespace agents {
 
                     common_chat_msg again;
                     again.role = "user";
-                    again.content = reminder;
+                    again.content =
+                        d.find_tool("answer") ? reminder : router_reminder;
                     messages.push_back(std::move(again));
                     continue;
                 }

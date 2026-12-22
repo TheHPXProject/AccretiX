@@ -6,15 +6,7 @@
 
 # The program: the hub, the agents, the tools, and the model
 add_executable(
-  accretix
-  main.cpp
-  agents/agent.cpp
-  agents/definition.cpp
-  agents/hub.cpp
-  agents/localities.cpp
-  agents/rod.cpp
-  model/model.cpp
-  tools/tools.cpp
+  accretix main.cpp agents/hub.cpp agents/localities.cpp ${accretix_agent}
 )
 
 # the sources include each other as "agents/agent.hpp" and so on

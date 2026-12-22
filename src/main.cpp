@@ -14,6 +14,7 @@
 #include <hpx/include/process.hpp>
 #include <hpx/modules/string_util.hpp>
 
+#include "agents/definition.hpp"
 #include "agents/hub.hpp"
 #include "agents/localities.hpp"
 #include "model/model.hpp"
@@ -24,6 +25,7 @@
 #endif
 
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -34,17 +36,20 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
-    // A line of the file: question | right answer | accepted error. The agents
-    // only get the question.
+    // A line of the file: question | right answer | accepted error, and
+    // optionally | the kind of agent it is for. The agents only get the
+    // question.
     struct task
     {
         std::string question;
         double right;
         double error;
+        std::string kind;    // empty if the file doesn't have it
     };
 
     // Leaves out empty lines, and comments, which start with #
@@ -54,6 +59,16 @@ namespace {
         std::vector<task> tasks;
         for (std::string line; std::getline(in, line); /**/)
         {
+            // the last column is a number or a kind
+            std::string kind;
+            auto const last = line.find_first_not_of(" |", line.rfind('|'));
+            if (last != std::string::npos && line[0] != '#' &&
+                std::isalpha(static_cast<unsigned char>(line[last])))
+            {
+                kind = line.substr(last, line.find_last_not_of(' ') + 1 - last);
+                line.erase(line.rfind('|'));
+            }
+
             auto const second = line.rfind('|');
             auto const first = line.rfind('|', second - 1);
             if (line.empty() || line[0] == '#' || first == std::string::npos)
@@ -61,7 +76,7 @@ namespace {
             tasks.push_back(
                 {line.substr(0, line.find_last_not_of(" |", first) + 1),
                     std::stod(line.substr(first + 1)),
-                    std::stod(line.substr(second + 1))});
+                    std::stod(line.substr(second + 1)), std::move(kind)});
         }
         return tasks;
     }
@@ -170,7 +185,19 @@ int hpx_main(hpx::program_options::variables_map& vm)
         return 1;
     }
 
+    // "auto" is no kind: the model decides for each question
+    std::string const kind = vm["kind"].as<std::string>();
+    agents::definition const* const definition = agents::find_definition(kind);
+    if (definition == nullptr && kind != "auto")
+    {
+        std::printf("there are no agents of the kind '%s'\n", kind.c_str());
+        hpx::finalize();
+        return 1;
+    }
+
     agents::hub_options options;
+    if (definition != nullptr)
+        options.kind = definition->kind();
     options.agents = vm["agents"].as<std::size_t>();
     options.move_every = vm["move-every"].as<std::size_t>();
     options.park_every = vm["park-every"].as<std::size_t>();
@@ -243,6 +270,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
 
     // Print the questions with the answers, and count.
     std::size_t right = 0, moved = 0, parked = 0, restored = 0, cleared = 0;
+    std::size_t decided = 0, wrong_kind = 0, no_decision = 0;
     std::map<std::string, std::size_t> reasons;    // for lost agents
     std::map<std::uint32_t, std::size_t> steps;    // on each locality
     for (std::size_t i = 0; i != tasks.size(); ++i)
@@ -258,6 +286,24 @@ int hpx_main(hpx::program_options::variables_map& vm)
         else
         {
             std::printf("%s\n    no answer\n", c.question.c_str());
+        }
+
+        // Counted separately from the answers: an agent of the wrong kind
+        // can't give a right one.
+        if (!outcomes[i].routing.steps.empty())
+        {
+            if (c.kind.name.empty())
+            {
+                ++no_decision;
+                std::printf("    no decision for a kind of agent\n");
+            }
+            else if (++decided;
+                !tasks[i].kind.empty() && c.kind.name != tasks[i].kind)
+            {
+                ++wrong_kind;
+                std::printf("    the %s agent is wrong for this\n",
+                    c.kind.name.c_str());
+            }
         }
 
         right += ok ? 1 : 0;
@@ -282,6 +328,13 @@ int hpx_main(hpx::program_options::variables_map& vm)
     for (auto const& [reason, n] : reasons)
         std::printf("lost %zu times: %s\n", n, reason.c_str());
 
+    if (definition == nullptr)
+    {
+        std::printf("kinds of agents: %zu decided, %zu of them wrong, %zu "
+                    "not decided\n",
+            decided, wrong_kind, no_decision);
+    }
+
 #if defined(ACCRETIX_HAVE_TENSIX)
     bool const kernels_ok =
         print_tensix_counts(outcomes, vm["expect-tensix"].as<std::string>());
@@ -300,7 +353,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
     // 0 only if all answers are right, and the kernels ran where the tests
     // expect
     hpx::finalize();
-    return right == tasks.size() && kernels_ok ? 0 : 1;
+    bool const kinds_ok = wrong_kind + no_decision == 0;
+    return right == tasks.size() && kinds_ok && kernels_ok ? 0 : 1;
 }
 
 int main(int argc, char* argv[])
@@ -312,6 +366,9 @@ int main(int argc, char* argv[])
     desc.add_options()
         ("questions", value<std::string>()->default_value("questions/heat.txt"),
          "file with a question, its answer and the accepted error in each line")
+        ("kind", value<std::string>()->default_value("rod"),
+         "the kind of all agents, rod or plate, or auto: the model decides for "
+         "each question")
         ("agents", value<std::size_t>()->default_value(16),
          "number of agents that work at the same time")
         ("places", value<std::size_t>()->default_value(4),

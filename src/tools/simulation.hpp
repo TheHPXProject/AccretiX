@@ -35,8 +35,11 @@
 // program for the Tensix cores includes it too.
 #if __has_include(<hpx/async_tensix/kernel/kernel_list.hpp>)
 #include <hpx/async_tensix/kernel/kernel_list.hpp>
+#include <hpx/async_tensix/kernel/zip_ptr.hpp>
 #define ACCRETIX_HAVE_KERNEL_LIST
 #endif
+
+#include "plate_kernel.hpp"
 
 #include <cstdint>
 
@@ -171,12 +174,23 @@ namespace agents {
     using first_step = basic_first_step<rod_points>;
 
 #if defined(ACCRETIX_HAVE_KERNEL_LIST)
+    namespace detail {
+
+        // the pointers of the plate's loop, see plate.hpp
+        using in = hpx::tensix::experimental::block_ptr<float const>;
+        using plate_points = hpx::tensix::experimental::zip_ptr<
+            hpx::tensix::experimental::block_ptr<float>, in, in, in, in, in,
+            in>;
+    }    // namespace detail
+
     // The kernels that the program for the Tensix cores serves, and that
     // tensix_executor accepts for this namespace: the tools' two, and value_at
-    // on larger rods, for tests/tensix/rod_crossover.cpp. One list for the
-    // namespace, so one program: tensix_executor refuses a kernel of agents
-    // that isn't in it, at compile time.
+    // on larger rods, for tests/tensix/rod_crossover.cpp, and the loop of the
+    // plate. One list for the namespace, so one program: tensix_executor refuses
+    // a kernel of agents that isn't in it, at compile time.
     HPX_TENSIX_KERNELS(value_at, first_step, basic_value_at<64>,
-        basic_value_at<256>, basic_value_at<max_rod_points>);
+        basic_value_at<256>, basic_value_at<max_rod_points>,
+        hpx::tensix::experimental::algorithm<hpx::tensix::experimental::
+                for_each_element<heat_point, detail::plate_points>>);
 #endif
 }    // namespace agents

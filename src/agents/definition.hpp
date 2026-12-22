@@ -72,7 +72,9 @@ namespace agents {
         std::uint32_t version;
 
         // What the agent can do. For others: whoever chooses an agent for a
-        // question reads this. The agent's own model doesn't.
+        // question reads this. The agent's own model doesn't. It should say
+        // how to recognize such a question by more than one word: with "a
+        // heated rod" alone, a model gave questions about a bar to the plate.
         char const* description;
 
         // Tells the agent's own model what to do
@@ -94,14 +96,19 @@ namespace agents {
     // The agent for the heated rod, see rod.cpp
     definition const& rod_definition();
 
-    // All definitions, and the one with this name, or nullptr
+    // The agent for the heated plate, see plate.cpp
+    definition const& plate_definition();
+
+    // All kinds of agents that answer questions, and the one with this name, or
+    // nullptr
     std::vector<definition const*> const& all_definitions();
     definition const* find_definition(std::string_view name);
 
-    // The definition of an agent. Throws std::runtime_error if this program
-    // has none with this name, or has it in another version. The hub doesn't
-    // catch that (it isn't an hpx::exception), as a new agent on another
-    // locality wouldn't help: it ends the program with this message.
+    // The definition of an agent, or that of the routing (router.hpp). Throws
+    // std::runtime_error if this program has none with this name, or has it in
+    // another version. The hub doesn't catch that (it isn't an hpx::exception),
+    // as a new agent on another locality wouldn't help: it ends the program with
+    // this message.
     definition const& get_definition(agent_kind const& kind);
 
     // Runs the tool that the model has asked for, and returns the step with its

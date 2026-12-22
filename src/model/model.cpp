@@ -7,6 +7,7 @@
 #include <hpx/hpx.hpp>
 
 #include "model/model.hpp"
+#include "model/plate_script.hpp"
 #if defined(ACCRETIX_HAVE_LLAMA)
 #include "model/language_model.hpp"
 #endif
@@ -82,6 +83,16 @@ namespace agents {
 
     tool_call choose_next_call(conversation const& c)
     {
+        // which kind of agent a question is for
+        if (c.kind.name == "router")
+        {
+            bool const plate = c.question.find("plate") != std::string::npos;
+            return {plate ? "ask_plate_agent" : "ask_rod_agent", {}};
+        }
+
+        if (c.kind.name == "plate")
+            return choose_next_plate_call(c);
+
         // The first step is the same for all questions: simulate the rod.
         std::string const& q = c.question;
         if (c.steps.empty())

@@ -26,6 +26,9 @@ namespace agents {
     // The last six are for tests, and show what the design can do.
     struct hub_options
     {
+        agent_kind kind;                // of all agents, see definition.hpp;
+                                        // empty: the model decides for each
+                                        // question, see router.hpp
         std::size_t agents = 16;        // that work at the same time
         std::size_t max_steps = 30;     // of an agent, before it gives up
         std::size_t move_every = 0;     // steps, 0: agents don't move
@@ -48,6 +51,9 @@ namespace agents {
     struct outcome
     {
         conversation history;      // all steps, and the answer if there is one
+        conversation routing;      // how the model decided for its kind, if it
+                                   // was asked. Without a valid decision there
+                                   // is no agent
         std::size_t moved = 0;     // how often its agent has moved
         std::size_t parked = 0;    // how often it was in the storage
         std::size_t restored = 0;    // how often a new agent had to continue

@@ -71,7 +71,12 @@ The engine therefore gave llama.cpp's compute threads a CPU mask of their own: t
 |---|---|
 | `src/agents/conversation.hpp` | the question and the steps so far |
 | `src/tools/simulation.cpp` | the heated rod: 21 points, 2000 time steps |
-| `src/tools/tools.cpp` | `run_simulation`, `read_value`, `find_step` and `answer` |
+| `src/tools/plate.hpp` | the heated plate: up to 128 x 128 points, 10000 time steps |
+| `src/agents/definition.hpp` | what makes one kind of agent different from another: its instructions and its tools |
+| `src/agents/router.cpp` | the model decides which kind of agent gets a question |
+| `src/agents/rod.cpp`, `src/agents/plate.cpp` | the two kinds of agents, for the rod and the plate, each with `run_simulation`, `read_value`, `find_step` and `answer` |
+| `src/tools/tools.cpp` | runs the kernels of the rod's tools |
+| `src/tensix/run_simulation.hpp` | runs a whole simulation of the plate on a Tensix core or on the CPUs, whichever is faster |
 | `src/model/model.cpp` | the model as a component with a limited number of places: a scripted replacement, or a language model |
 | `src/model/language_model.cpp` | a language model in the HPX engine of llama.cpp: the conversation as a chat with the tools, and the reply as a call of a tool |
 | `src/agents/agent.cpp` | an agent: a component that can migrate. One step asks the model, runs the tool, and remembers where it ran |
@@ -79,6 +84,8 @@ The engine therefore gave llama.cpp's compute threads a CPU mask of their own: t
 | `src/agents/localities.cpp` | starts localities while the program runs, adds them to HPX's supervision, notices when they are gone, lets them leave, and can kill them for tests |
 | `src/main.cpp` | reads the questions, prints the answers, and returns 0 only if all are right |
 | `questions/heat.txt` | 30 questions with their right answers |
+| `questions/plate.txt` | 24 questions about the plate |
+| `questions/mixed.txt` | 24 questions about both, each with the right kind of agent |
 | `tests/CMakeLists.txt` | the runs of the demonstrator as tests |
 
 ## Building
@@ -112,7 +119,7 @@ One engine decodes the requests of all agents together, `--places` at a time. ll
 
 With `-DACCRETIX_WITH_TENSIX=ON`, the tools' kernels, which simulate the rod, can also run on the Tensix cores of a Blackhole card, decided for each call (see [docs/tensix-rod.md](docs/tensix-rod.md)). This needs:
 
-- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`) and a window for each Tensix core, from `e22cd44` on;
+- HPX built with the modules of [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) (`-DHPX_WITH_EXTERNAL_MODULES=<hpx-blackhole-modules> -DHPX_WITH_TENSIX=ON`), at a commit that has the kernel lists (`HPX_TENSIX_KERNELS`), a window for each Tensix core, and `hpx::for_each` over a zip iterator, from `33b6242` on;
 - on an x86_64 machine, Tenstorrent's compiler [sfpi](https://github.com/tenstorrent/sfpi) (8.6.0) for the programs of the Tensix cores, found in `/opt/tenstorrent/sfpi` or through `SFPI_ROOT`;
 - for the tests and runs without a card, Tenstorrent's simulator [ttsim](https://github.com/tenstorrent/ttsim) (1.19.0, `libttsim_bh.so`), found through `TTSIM_ROOT` when HPX is configured.
 
@@ -151,6 +158,7 @@ hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | option | default | meaning |
 |---|---|---|
 | `--questions` | `questions/heat.txt` | the file with the questions |
+| `--kind` | `rod` | the kind of all agents, `rod` or `plate`; the questions for `plate` are in `questions/plate.txt`. With `auto`, the model decides for each question which kind of agent gets it, for instance those of `questions/mixed.txt` |
 | `--agents` | 16 | agents at a time |
 | `--places` | 4 | requests the model works on at a time |
 | `--think-us` | 1000 | how long the scripted model thinks per request |
@@ -284,7 +292,7 @@ What is needed besides this repository, with the versions this branch is built a
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
 | [llama.cpp](https://github.com/TheHPXProject/llama.cpp) with the HPX engine, and a model (Qwen3-4B Q8_0) | branch `hpx-engine` at [`b0a8e947af`](https://github.com/TheHPXProject/llama.cpp/commit/b0a8e947af): llama.cpp [`3ea58b123c`](https://github.com/ggml-org/llama.cpp/commit/3ea58b123c) (2026-12-18) with the engine on top | the language model |
-| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `e22cd44` or later, as external modules of HPX | the Tensix cores |
+| [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) | `33b6242` or later, as external modules of HPX | the Tensix cores |
 | [sfpi](https://github.com/tenstorrent/sfpi/releases/tag/8.6.0) | 8.6.0, x86_64 only | the programs of the Tensix cores |
 | [ttsim](https://github.com/tenstorrent/ttsim/releases/tag/v1.19.0) | 1.19.0 | Tensix cores without a card |
 | a Tenstorrent Blackhole p150a card, set up with [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup): Tenstorrent's kernel driver on the host, Linux on the four RISC-V nodes (tt-bh-linux with its patches), the host in the nodes' network, HPX for the nodes, sfpi and ttsim, and optionally the kernel module `bh_nodes` on the nodes | tt-kmd 2.12.0, tt-bh-linux `9f9597d` (release v0.11) | runs on the card |

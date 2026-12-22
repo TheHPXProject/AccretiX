@@ -101,6 +101,21 @@ if(ACCRETIX_WITH_TENSIX)
   endif()
 endif()
 
+# The kinds of agents with their tools, and an agent with the scripted model.
+# The tests are built from these sources, too. A new definition is added here.
+set(accretix_definitions
+    "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
+    "${PROJECT_SOURCE_DIR}/src/agents/plate.cpp"
+    "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
+    "${PROJECT_SOURCE_DIR}/src/agents/router.cpp"
+    "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
+)
+set(accretix_agent
+    ${accretix_definitions} "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
+    "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
+    "${PROJECT_SOURCE_DIR}/src/model/plate_script.cpp"
+)
+
 add_subdirectory(src)
 
 if(ACCRETIX_WITH_TESTS)
