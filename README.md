@@ -98,6 +98,8 @@ ninja -C build
 ctest --test-dir build --output-on-failure
 ```
 
+The kinds of agents are plugins of HPX, loaded when the program starts: the rod, the plate and their coordinator are in the plugin library `accretix_heat`. The build puts the program into `build/bin`, the libraries into `build/lib` and the plugins into `build/lib/hpx`, where HPX looks for plugins next to the program (`../lib/hpx` from its directory). A copy of the program has to keep this layout: `bin/accretix`, `lib/libaccretix_*.so` and `lib/hpx/libhpx_accretix_*.so`.
+
 ### With a language model
 
 The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `b0a8e947af`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
@@ -193,7 +195,7 @@ hpxrun.py build/bin/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localit
 
 Every agent is created on the host, which manages its name, and migrates to its locality, also to and from started localities. If the destination of a migration is lost, the agent stays where it was; if the locality an agent lives on is lost, the hub's call fails, and a new agent continues from the agent's last step. A locality that supervision suspects of being lost takes no new agents. A locality that leaves takes no new agents. Its agents are parked in a component storage on the host after their current step, and come back on another locality; once none is left, the locality is asked to leave. A started locality ends by itself, with exit code 69, once its supervision finds the program on the host gone, and if it hasn't managed to leave after 5 s: now and then, HPX's `disconnect` doesn't return. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
 
-On the card, the program runs on the host, and starts the localities on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) has what the card needs for this: Linux on its four nodes, the host in their network, and HPX built for the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them. The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
+On the card, the program runs on the host, and starts the localities on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) has what the card needs for this: Linux on its four nodes, the host in their network, and HPX built for the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them, with its libraries and plugins in the same layout as in the build (`bin`, `lib` and `lib/hpx` of the node build, see [Building](#building)). The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
 
 ```
 Host tt-bh0

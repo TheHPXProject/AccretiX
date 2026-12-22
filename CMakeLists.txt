@@ -109,6 +109,11 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
 
+# The RPATHs of the build refer to its directories relative to each binary
+# ($ORIGIN), so that a copy of bin, lib and lib/hpx, for instance on the card's
+# nodes, still finds the libraries of AccretiX.
+set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+
 add_subdirectory(src)
 
 if(ACCRETIX_WITH_TESTS)
