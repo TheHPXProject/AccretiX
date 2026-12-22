@@ -379,7 +379,8 @@ int main(int argc, char* argv[])
          "a language model (GGUF) instead of the scripted one, needs a build "
          "with ACCRETIX_WITH_LLAMA")
         ("model-threads", value<int>()->default_value(8),
-         "the number of compute threads of the language model")
+         "the number of compute threads of the language model, which are "
+         "HPX threads: HPX needs at least as many worker threads")
         ("model-grammar", value<bool>()->default_value(false),
          "whether the language model may only write valid calls of tools; "
          "it then can't write arithmetic into an argument, which it "
