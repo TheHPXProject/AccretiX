@@ -255,8 +255,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
     // file is given, otherwise the scripted replacement.
     std::string const model_file = vm["model-file"].as<std::string>();
     auto const make_model = [&](hpx::id_type const& where) {
-        auto const place =
-            hpx::named_target(where, hpx::find_root_locality());
+        auto const place = hpx::named_target(where, hpx::find_root_locality());
         return model_file.empty() ?
             hpx::new_<agents::model>(place, vm["places"].as<std::size_t>(),
                 vm["think-us"].as<std::int64_t>()) :
@@ -278,9 +277,9 @@ int hpx_main(hpx::program_options::variables_map& vm)
     std::size_t requests = 0, hubs = 1, released = 0;
     if (hub_locality)
     {
-        agents::answers_apart a = agents::answer_questions_apart(questions,
-            all_kind, make_model, options,
-            vm["kill-hub-after"].as<std::size_t>());
+        agents::answers_apart a =
+            agents::answer_questions_apart(questions, all_kind, make_model,
+                options, vm["kill-hub-after"].as<std::size_t>());
         outcomes = std::move(a.outcomes);
         requests = a.requests;
         hubs = a.hubs;
@@ -392,7 +391,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
     // proves nothing
     hpx::finalize();
     bool const kinds_ok = wrong_kind + no_decision == 0;
-    bool const hubs_ok = vm["kill-hub-after"].as<std::size_t>() == 0 || hubs > 1;
+    bool const hubs_ok =
+        vm["kill-hub-after"].as<std::size_t>() == 0 || hubs > 1;
     if (!hubs_ok)
         std::printf("the hub's locality was to be killed, but wasn't\n");
     return right == tasks.size() && kinds_ok && kernels_ok && hubs_ok &&

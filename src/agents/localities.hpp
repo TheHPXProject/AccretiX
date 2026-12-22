@@ -108,8 +108,7 @@ namespace agents {
             HPX_DEFINE_COMPONENT_ACTION(started_localities, gone)
             HPX_DEFINE_COMPONENT_ACTION(started_localities, start)
             HPX_DEFINE_COMPONENT_ACTION(started_localities, when_gone)
-            HPX_DEFINE_COMPONENT_ACTION(
-                started_localities, wait_until_unusable)
+            HPX_DEFINE_COMPONENT_ACTION(started_localities, wait_until_unusable)
             HPX_DEFINE_COMPONENT_ACTION(started_localities, leaving)
             HPX_DEFINE_COMPONENT_ACTION(started_localities, leave)
             HPX_DEFINE_COMPONENT_ACTION(started_localities, kill)
@@ -231,14 +230,16 @@ namespace agents {
 }    // namespace agents
 
 HPX_REGISTER_ACTION_DECLARATION(
-    agents::server::started_localities::alive_action, agents_started_alive_action)
+    agents::server::started_localities::alive_action,
+    agents_started_alive_action)
 HPX_REGISTER_ACTION_DECLARATION(
     agents::server::started_localities::started_action,
     agents_started_started_action)
 HPX_REGISTER_ACTION_DECLARATION(
     agents::server::started_localities::gone_action, agents_started_gone_action)
 HPX_REGISTER_ACTION_DECLARATION(
-    agents::server::started_localities::start_action, agents_started_start_action)
+    agents::server::started_localities::start_action,
+    agents_started_start_action)
 HPX_REGISTER_ACTION_DECLARATION(
     agents::server::started_localities::when_gone_action,
     agents_started_when_gone_action)
@@ -249,7 +250,8 @@ HPX_REGISTER_ACTION_DECLARATION(
     agents::server::started_localities::leaving_action,
     agents_started_leaving_action)
 HPX_REGISTER_ACTION_DECLARATION(
-    agents::server::started_localities::leave_action, agents_started_leave_action)
+    agents::server::started_localities::leave_action,
+    agents_started_leave_action)
 HPX_REGISTER_ACTION_DECLARATION(
     agents::server::started_localities::kill_action, agents_started_kill_action)
 HPX_REGISTER_ACTION_DECLARATION(

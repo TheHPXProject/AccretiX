@@ -675,8 +675,8 @@ namespace agents {
     std::size_t release_agents(hpx::id_type const& hub)
     {
         // The references that find_symbols returns end with the map
-        auto const names = hpx::agas::find_symbols(
-            hpx::launch::sync, agent_names(hub) + "/*");
+        auto const names =
+            hpx::agas::find_symbols(hpx::launch::sync, agent_names(hub) + "/*");
         for (auto const& entry : names)
         {
             hpx::error_code ec(hpx::throwmode::lightweight);

@@ -95,14 +95,14 @@ HPX_PLAIN_ACTION(agents::detail::crash, agents_crash_action)
 HPX_REGISTER_COMPONENT(
     hpx::components::component<agents::server::started_localities>,
     agents_started_localities)
-HPX_REGISTER_ACTION(
-    agents::server::started_localities::alive_action, agents_started_alive_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::alive_action,
+    agents_started_alive_action)
 HPX_REGISTER_ACTION(agents::server::started_localities::started_action,
     agents_started_started_action)
 HPX_REGISTER_ACTION(
     agents::server::started_localities::gone_action, agents_started_gone_action)
-HPX_REGISTER_ACTION(
-    agents::server::started_localities::start_action, agents_started_start_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::start_action,
+    agents_started_start_action)
 HPX_REGISTER_ACTION(agents::server::started_localities::when_gone_action,
     agents_started_when_gone_action)
 HPX_REGISTER_ACTION(
@@ -110,8 +110,8 @@ HPX_REGISTER_ACTION(
     agents_started_wait_until_unusable_action)
 HPX_REGISTER_ACTION(agents::server::started_localities::leaving_action,
     agents_started_leaving_action)
-HPX_REGISTER_ACTION(
-    agents::server::started_localities::leave_action, agents_started_leave_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::leave_action,
+    agents_started_leave_action)
 HPX_REGISTER_ACTION(
     agents::server::started_localities::kill_action, agents_started_kill_action)
 HPX_REGISTER_ACTION(agents::server::started_localities::finish_action,
@@ -448,8 +448,7 @@ namespace agents {
         hpx::supervision::finalize();
     }
 
-    hpx::supervision::joined_peer localities::start(
-        bool const for_agents) const
+    hpx::supervision::joined_peer localities::start(bool const for_agents) const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
@@ -1042,8 +1041,7 @@ namespace agents {
     }
 
     // The client sends each call to locality 0 and waits for the answer
-    std::vector<hpx::supervision::joined_peer>
-    started_localities::alive() const
+    std::vector<hpx::supervision::joined_peer> started_localities::alive() const
     {
         return hpx::async<server::started_localities::alive_action>(
             this->get_id())
@@ -1110,8 +1108,8 @@ namespace agents {
         // Points to nothing, as the tokens of localities::occupy. Its deleter
         // doesn't wait for the answer, and mustn't throw, for instance if
         // locality 0 can't be reached any more.
-        return std::shared_ptr<void>(static_cast<void*>(nullptr),
-            [id = this->get_id(), number](void*) {
+        return std::shared_ptr<void>(
+            static_cast<void*>(nullptr), [id = this->get_id(), number](void*) {
                 try
                 {
                     hpx::post<server::started_localities::release_action>(
