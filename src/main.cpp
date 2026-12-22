@@ -202,6 +202,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
     options.kill_every = vm["kill-every"].as<std::size_t>();
     options.leave_every = vm["leave-every"].as<std::size_t>();
     options.replace_gone = vm["replace-gone"].as<bool>();
+    options.step_timeout =
+        std::chrono::seconds(vm["step-timeout"].as<std::size_t>());
 
     // The localities the host starts itself, before the agents begin. They
     // run this program as well. The hub's own locality is one of them.
@@ -458,6 +460,9 @@ int main(int argc, char* argv[])
         ("replace-gone",
          value<bool>()->default_value(false)->implicit_value(true),
          "start a new locality for each started one that is gone")
+        ("step-timeout", value<std::size_t>()->default_value(600),
+         "seconds the hub waits for one step of an agent before it gives "
+         "the agent up")
         ("hub-locality",
          value<bool>()->default_value(false)->implicit_value(true),
          "the model and the hub live on a locality of their own, which the "

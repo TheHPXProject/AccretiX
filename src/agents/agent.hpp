@@ -20,6 +20,7 @@
 #include "agents/services.hpp"
 #include "model/model.hpp"
 
+#include <cstdint>
 #include <utility>
 
 namespace agents {
@@ -166,16 +167,20 @@ namespace agents {
             return hpx::async<server::agent::do_step_action>(this->get_id());
         }
 
-        // The same, through supervision, for an agent that lives on the
-        // locality place, which was joined with place.join_epoch. The step
-        // runs only as long as that locality is still the incarnation that was
-        // joined, and supervision has found nothing wrong with it. Otherwise
-        // the future gets hpx::error::target_fenced, and the step doesn't run.
-        hpx::future<conversation> do_step(
-            hpx::supervision::joined_peer const& place) const
+        // The same, through supervision, for an agent that lives on a
+        // locality that was joined with the given epoch. HPX sends the step
+        // there (hpx::colocated), and it runs only as long as that locality is
+        // still the incarnation that was joined, and supervision has found
+        // nothing wrong with it. Otherwise the future gets
+        // hpx::error::target_fenced, and the step doesn't run.
+        //
+        // If the agent's locality is lost, the future gets another error once
+        // HPX notices it, or may not become ready at all: wait for it with a
+        // timeout (see do_step in hub.cpp).
+        hpx::future<conversation> do_step(std::uint64_t const epoch) const
         {
             return hpx::supervision::dispatch_work<
-                server::agent::do_step_action>(this->get_id(), place);
+                server::agent::do_step_action>(this->get_id(), epoch);
         }
     };
 

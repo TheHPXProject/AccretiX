@@ -14,11 +14,13 @@
 #pragma once
 
 #include <hpx/hpx.hpp>
+#include <hpx/serialization/chrono.hpp>
 
 #include "agents/conversation.hpp"
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -43,6 +45,13 @@ namespace agents {
                                         // started locality leaves
         bool replace_gone = false;      // start a new locality for each one
                                         // that is gone
+
+        // How long the hub waits for one step of an agent. A step includes
+        // the model's answer, which takes long with a real model. If the
+        // agent's locality is lost, the call may not end before supervision
+        // notices it, or at all: the hub then gives the agent up, and a new
+        // one continues (see do_step in hub.cpp).
+        std::chrono::seconds step_timeout{600};
 
         // The localities that locality 0 has started, see
         // create_started_localities() in localities.hpp. If there are any,

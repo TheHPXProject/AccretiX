@@ -198,18 +198,27 @@ namespace agents {
         // migrate once the locality it lives on is lost.
         //
         // On a locality that supervision has joined, the step goes through
-        // supervision: it doesn't run if supervision here has found that
-        // locality lost, or it is no longer the incarnation that was joined.
-        // Then this throws hpx::error::target_fenced, before anything is
-        // sent: the agent is treated as lost, and a new one continues, as for
-        // any other error. If the agent itself is gone, it can't be resolved
-        // any more, and this throws another error, before supervision checks
-        // anything.
-        conversation do_step(placed_agent const& p)
+        // supervision: it doesn't run if that locality is no longer the
+        // incarnation that was joined, or supervision there has latched a
+        // terminal event for it. Then this throws hpx::error::target_fenced:
+        // the agent is treated as lost, and a new one continues, as for any
+        // other error. The check is made on the agent's locality only, as
+        // the agent's id names locality 0 (see
+        // hpx::supervision::dispatch_work). If the agent itself is gone, it
+        // can't be resolved any more, and this throws another error.
+        //
+        // If the agent's locality is lost, the call may not end before HPX
+        // notices it, or at all. So the hub waits at most for
+        // options.step_timeout, and then gives the agent up as well: this
+        // throws hpx::error::future_wait_timed_out then.
+        conversation do_step(placed_agent const& p, hub_options const& options)
         {
-            if (p.place.join_epoch == hpx::supervision::unjoined_epoch)
-                return p.a.do_step().get();
-            return p.a.do_step(p.place).get();
+            hpx::future<conversation> step =
+                p.place.join_epoch == hpx::supervision::unjoined_epoch ?
+                p.a.do_step() :
+                p.a.do_step(p.place.join_epoch);
+            return hpx::wait_or_handle_timeout(
+                std::move(step), "agents::do_step", options.step_timeout);
         }
 
         // What all agents share while they run
@@ -367,7 +376,7 @@ namespace agents {
                         ++o.cleared;
                     }
 
-                    c = do_step(p);
+                    c = do_step(p, options);
                     if (c.is_done())
                         break;
 
