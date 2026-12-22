@@ -14,6 +14,7 @@
 
 #include <hpx/hpx.hpp>
 
+#include "agents/agent_base.hpp"
 #include "agents/conversation.hpp"
 #include "model/model.hpp"
 #include "tools/tools.hpp"
@@ -24,14 +25,30 @@ namespace agents {
 
     namespace server {
 
-        // With migration_support, HPX waits until no action of the agent runs
+        // An agent that asks the model what to do. Its definition (see
+        // definition.hpp) makes it an agent for one kind of questions.
+        //
+        // With migration support, HPX waits until no action of the agent runs
         // before it moves the agent. So it only moves between two steps.
-        struct agent
-          : hpx::components::migration_support<
-                hpx::components::component_base<agent>>
+        // agent_base only declares what HPX needs for that, as virtual
+        // functions. abstract_migration_support implements them for this
+        // class, and derives from agent_base.
+        class agent
+          : public hpx::components::abstract_migration_support<
+                hpx::components::component_base<agent>, agent_base>
         {
-            using base_type = hpx::components::migration_support<
+            using base_type = hpx::components::abstract_migration_support<
+                hpx::components::component_base<agent>, agent_base>;
+
+        public:
+            // HPX has these twice: in agent_base for its actions, and in the
+            // implementation for those of this class. It doesn't choose, so
+            // this does, for do_step. Can go once abstract_migration_support
+            // has these lines itself.
+            using implementation = hpx::components::migration_support<
                 hpx::components::component_base<agent>>;
+            using implementation::decorate_action;
+            using implementation::was_object_migrated;
 
             agent() = default;
 
@@ -46,18 +63,23 @@ namespace agents {
 
             // One step: think, act, remember. Does nothing if the question is
             // answered. Returns a copy of the whole state, so that the caller
-            // can continue from there if this agent is lost.
+            // can continue from there if this agent is lost. A second step
+            // waits for the first one. Throws if the agent was stopped.
             conversation do_step();
 
             HPX_DEFINE_COMPONENT_ACTION(agent, do_step)
 
             // HPX needs the rest for the migration: it serializes the agent,
-            // creates a copy on the other locality, and deletes this one. The
-            // copy has no Tensix core, see kernels_.
-            agent(agent const&) = default;
-            agent(agent&&) = default;
-            agent& operator=(agent const&) = default;
-            agent& operator=(agent&&) = default;
+            // moves the state into a new one on the other locality, and
+            // deletes this one. The locks and the Tensix core don't go along,
+            // see kernels_, and the new one isn't stopped.
+            agent(agent&& rhs) noexcept
+              : base_type(std::move(rhs))
+              , conversation_(std::move(rhs.conversation_))
+              , model_(std::move(rhs.model_))
+            {
+            }
+            agent& operator=(agent&&) = delete;
 
             template <typename Archive>
             void serialize(Archive& ar, unsigned)
@@ -67,7 +89,35 @@ namespace agents {
                 // clang-format on
             }
 
+            // the address as this class, not as the base class
+            hpx::naming::address get_current_address() const override
+            {
+                return hpx::naming::address(
+                    hpx::naming::get_gid_from_locality_id(
+                        hpx::get_locality_id()),
+                    hpx::components::get_component_type<agent>(),
+                    const_cast<agent*>(this));
+            }
+
         private:
+            // The conversation, which has the kind and the version of the
+            // agent as well. The model isn't saved: a later program has
+            // another one.
+            saved_state do_save() const override;
+
+            // gives back the Tensix core, once no step uses it any more
+            void do_stop() override;
+
+            // Held during a whole step, also while the agent waits for the
+            // model: hpx::mutex suspends those who wait for it. Guards
+            // kernels_ and stopped_.
+            hpx::mutex step_mtx_;
+            bool stopped_ = false;
+
+            // Guards the conversation, as the agent can be saved while a step
+            // runs. Held only for a moment, to copy or to change it. Only the
+            // step changes it, so the step reads it without this lock.
+            mutable hpx::spinlock mtx_;
             conversation conversation_;
             hpx::id_type model_;
 
@@ -101,6 +151,11 @@ namespace agents {
             return hpx::async<server::agent::do_step_action>(this->get_id());
         }
     };
+
+    // Creates an agent here again, from its saved state. It continues after the
+    // last step that was saved, and asks the given model. The agent gets
+    // ready with an exception if this program has none of this kind and version.
+    agent restore_agent(saved_state const& s, hpx::id_type const& model);
 }    // namespace agents
 
 HPX_REGISTER_ACTION_DECLARATION(

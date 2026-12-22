@@ -40,6 +40,50 @@ function(add_demo_test name localities)
   )
 endfunction()
 
+# The definitions of the agents, and their versions. Always with the kernels on
+# the CPUs: tests/tensix has the tests of the Tensix cores.
+add_executable(
+  definition_test
+  definition_test.cpp "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
+  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
+  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
+)
+
+target_include_directories(definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
+target_link_libraries(definition_test PRIVATE HPX::hpx HPX::wrap_main)
+
+target_compile_options(definition_test PRIVATE -Wall -Wextra)
+
+add_test(NAME definitions COMMAND definition_test --hpx:threads=1)
+
+# What all agents have in common, with an agent and the scripted model
+add_executable(
+  agent_base_test
+  agent_base_test.cpp
+  "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
+  "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
+  "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
+  "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
+  "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
+)
+
+target_include_directories(agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
+target_link_libraries(agent_base_test PRIVATE HPX::hpx HPX::wrap_main)
+
+target_compile_options(agent_base_test PRIVATE -Wall -Wextra)
+
+add_test(NAME agent_base COMMAND agent_base_test --hpx:threads=2)
+
+# and with agents that move to the other locality
+add_test(
+  NAME agent_base_moved
+  COMMAND "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:agent_base_test> -l
+          2 -t ${ACCRETIX_TEST_THREADS} -p tcp
+)
+set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
 # Localities that the program starts itself while it runs, and that leave or are
 # killed. The program runs on one locality, which accepts the others.
 # Supervision takes a locality for gone after 2 s without an answer, instead of

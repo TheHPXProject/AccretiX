@@ -11,6 +11,7 @@
 
 #include "agents/agent.hpp"
 #include "agents/conversation.hpp"
+#include "agents/definition.hpp"
 #include "model/model.hpp"
 
 #include <atomic>
@@ -77,8 +78,7 @@ namespace agents {
         // hub, wherever the agent goes.
         agent create_here(conversation const& c, model const& m)
         {
-            return agent(
-                hpx::new_<server::agent>(hpx::find_here(), c, m.get_id()));
+            return hpx::new_<agent>(hpx::find_here(), c, m.get_id());
         }
 
         // Moves an agent to the given locality. HPX migrates it, and its name
@@ -231,6 +231,7 @@ namespace agents {
         {
             outcome o;
             conversation& c = o.history;    // the latest state of the agent
+            c.kind = rod_definition().kind();
             c.question = question;
 
             // empty while there is no agent: at the start, and after one was

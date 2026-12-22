@@ -16,12 +16,9 @@
 #include "accretix_kernels.hpp"
 #endif
 
-#include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <vector>
 
 namespace agents {
 
@@ -114,107 +111,5 @@ namespace agents {
     found_step kernel_runner::run(first_step const& k, step& s)
     {
         return run_kernel(executor_, k, s);
-    }
-
-    namespace {
-
-        // The rods that the agent has simulated, in the order of their numbers.
-        // They are found in the conversation, so that the agent needs no other
-        // state, and can continue on another locality.
-        std::vector<rod> get_rods(conversation const& c)
-        {
-            std::vector<rod> rods;
-            for (step const& s : c.steps)
-            {
-                if (s.call.name == "run_simulation" && s.error.empty())
-                {
-                    // the simulation computes in float, see simulation.hpp
-                    auto const& a = s.call.arguments;
-                    rods.push_back(rod{static_cast<float>(a[0]),
-                        static_cast<float>(a[1]), static_cast<float>(a[2])});
-                }
-            }
-            return rods;
-        }
-
-        // Models give all arguments as numbers. Is this one a valid index?
-        bool is_index(double const value, std::size_t const size)
-        {
-            return value >= 0 && value < static_cast<double>(size) &&
-                value == std::floor(value);
-        }
-    }    // namespace
-
-    step run_tool(conversation const& c, tool_call call, kernel_runner& kernels)
-    {
-        step s;
-        s.call = std::move(call);
-
-        // not a number or infinite: no tool can use that
-        auto const& a = s.call.arguments;
-        for (double const value : a)
-        {
-            if (!std::isfinite(value))
-                s.error = "an argument is not a number";
-        }
-        if (!s.error.empty())
-            return s;
-
-        if (s.call.name == "run_simulation" && a.size() == 3)
-        {
-            // Nothing is calculated yet, the rod only gets a number. The same
-            // rod always gives the same temperatures, so read_value can
-            // calculate them when they are needed.
-            s.result = static_cast<double>(get_rods(c).size());
-        }
-        else if (s.call.name == "read_value" && a.size() == 3)
-        {
-            auto const rods = get_rods(c);
-            if (!is_index(a[0], rods.size()))
-                s.error = "there is no such result";
-            else if (!is_index(a[1], rod_points))
-                s.error = "there is no such point";
-            else if (!is_index(a[2], rod_steps + 1))
-                s.error = "there is no such step";
-            else
-            {
-                value_at const kernel{rods[static_cast<std::size_t>(a[0])],
-                    static_cast<std::uint32_t>(a[1]),
-                    static_cast<std::uint32_t>(a[2])};
-                s.result = kernels.run(kernel, s);
-            }
-        }
-        else if (s.call.name == "find_step" && a.size() == 3)
-        {
-            // The first step at which the point has reached the temperature,
-            // from below or from above. A model can't search for it well by
-            // reading values one by one.
-            auto const rods = get_rods(c);
-            if (!is_index(a[0], rods.size()))
-                s.error = "there is no such result";
-            else if (!is_index(a[1], rod_points))
-                s.error = "there is no such point";
-            else
-            {
-                first_step const kernel{rods[static_cast<std::size_t>(a[0])],
-                    static_cast<std::uint32_t>(a[1]), static_cast<float>(a[2])};
-                found_step const r = kernels.run(kernel, s);
-                if (r.found)
-                    s.result = static_cast<double>(r.step);
-                else
-                    s.error = "the point doesn't reach this temperature";
-            }
-        }
-        else if (s.call.name == "answer" && a.size() == 1)
-        {
-            s.result = a[0];
-        }
-        else
-        {
-            s.error = "there is no tool " + s.call.name +
-                " with this number "
-                "of arguments";
-        }
-        return s;
     }
 }    // namespace agents
