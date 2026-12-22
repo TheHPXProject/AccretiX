@@ -10,6 +10,7 @@
 #include "agents/hub.hpp"
 
 #include "agents/agent.hpp"
+#include "agents/agent_factory.hpp"
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
 #include "agents/router.hpp"
@@ -154,9 +155,10 @@ namespace agents {
             hub_options const& options)
         {
             hpx::supervision::joined_peer const place = next_place(options);
-            agent const a = hpx::new_<agent>(
+            // by the factory of its kind, which knows its type
+            agent const a(get_agent_factory(c.kind).create(
                 hpx::named_target(place.target, hpx::find_root_locality()), c,
-                m.get_id(), hub);
+                m.get_id(), hub));
 
             hpx::error_code ec(hpx::throwmode::lightweight);
             hpx::agas::unregister_name(hpx::launch::sync, name, ec);

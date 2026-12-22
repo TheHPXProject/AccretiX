@@ -17,6 +17,7 @@
 #include "agents/agent_base.hpp"
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 #include "model/model.hpp"
 
 #include <chrono>

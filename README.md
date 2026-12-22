@@ -108,7 +108,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmak
     -DACCRETIX_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
 ninja -C build
 curl -LO https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
-hpxrun.py build/src/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 36
+hpxrun.py build/bin/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 36
 ```
 
 Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
@@ -152,7 +152,7 @@ The CI (`.github/workflows/build.yml`) builds the demonstrator without and with 
 Start it with HPX's `hpxrun.py`, for instance on four localities:
 
 ```bash
-hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
+hpxrun.py build/bin/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 ```
 
 | option | default | meaning |
@@ -174,7 +174,7 @@ hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 With `--start-localities`, the program starts localities itself, after HPX has started, and places agents only on those. They connect to the running program (`--hpx:connect`), and HPX's supervision watches them. Agents on a locality that is gone, or killed with `--kill-every`, go on elsewhere from their last step:
 
 ```bash
-hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
+hpxrun.py build/bin/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
     --start-localities=3 --kill-every=10 --detect-ms=2000
 ```
 
@@ -206,7 +206,7 @@ Host tt-bh0
 The localities on the nodes connect to the host through the network of the card, so the program listens there:
 
 ```bash
-hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
+hpxrun.py build-host/bin/accretix -l 1 -t 4 -p tcp -- \
     --hpx:hpx=tt-host:7910 --hpx:agas=tt-host:7910 \
     --hpx:expect-connecting-localities --start-localities=3 --detect-ms=2000 \
     --hosts=tt-bh0,tt-bh1,tt-bh2,tt-bh3 --ssh-options="-F card.conf" \
@@ -228,9 +228,9 @@ Built with `ACCRETIX_WITH_TENSIX`, every locality sets up a pool of Tensix cores
 In the simulator, on any x86_64 machine:
 
 ```bash
-hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- \
+hpxrun.py build/bin/accretix -l 4 -t 4 -p tcp -- \
     --tensix=ttsim=<directory of ttsim>/libttsim_bh.so --move-every=3 --park-every=2
-hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
+hpxrun.py build/bin/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
     --start-localities=3 --kill-every=10 --detect-ms=2000 \
     --tensix=ttsim=<directory of ttsim>/libttsim_bh.so
 ```
@@ -240,7 +240,7 @@ The localities that the program starts get the same Tensix options. ttsim is muc
 On the card, the program runs on the host and starts the localities on the nodes, as above, with the node build. The host passes its `--tensix` to them, so it has to be given as `--tensix=card` (the pool of the host can't reach a card, so the calls of agents on the host run on its CPUs):
 
 ```bash
-hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
+hpxrun.py build-host/bin/accretix -l 1 -t 4 -p tcp -- \
     --hpx:hpx=tt-host:7910 --hpx:agas=tt-host:7910 \
     --hpx:expect-connecting-localities --start-localities=1 --detect-ms=2000 \
     --hosts=tt-bh0 --ssh-options="-F card.conf" \

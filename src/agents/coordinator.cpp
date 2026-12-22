@@ -8,6 +8,7 @@
 // asks an agent of the right kind for each part, and makes one answer of theirs.
 
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 #include "agents/services.hpp"
 
 #include <optional>

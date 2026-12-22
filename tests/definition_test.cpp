@@ -14,6 +14,7 @@
 
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 #include "agents/router.hpp"
 
 #include <algorithm>

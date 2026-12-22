@@ -12,6 +12,7 @@
 #include <hpx/modules/testing.hpp>
 
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 #include "agents/hub.hpp"
 #include "model/model.hpp"
 

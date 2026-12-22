@@ -8,6 +8,7 @@
 
 #include "agents/agent.hpp"
 
+#include "agents/agent_factory.hpp"
 #include "agents/definition.hpp"
 #include "agents/hub.hpp"
 
@@ -113,8 +114,10 @@ namespace agents {
         try
         {
             // before reading the data: another version may have another form
-            get_definition(s.kind);
-            return hpx::new_<agent>(hpx::find_here(),
+            agent_factory_base const& factory = get_agent_factory(s.kind);
+
+            // here, and named here
+            return factory.create(hpx::named_target(hpx::find_here()),
                 from_saved_state<conversation>(s), model, hub);
         }
         catch (...)

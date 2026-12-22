@@ -101,31 +101,13 @@ if(ACCRETIX_WITH_TENSIX)
   endif()
 endif()
 
-# The kinds of agents with their tools, and an agent with the scripted model.
-# The tests are built from these sources, too. A new definition is added here.
-set(accretix_definitions
-    "${PROJECT_SOURCE_DIR}/src/agents/coordinator.cpp"
-    "${PROJECT_SOURCE_DIR}/src/agents/definition.cpp"
-    "${PROJECT_SOURCE_DIR}/src/agents/plate.cpp"
-    "${PROJECT_SOURCE_DIR}/src/agents/rod.cpp"
-    "${PROJECT_SOURCE_DIR}/src/agents/router.cpp"
-    "${PROJECT_SOURCE_DIR}/src/tools/tools.cpp"
-)
-set(accretix_agent
-    ${accretix_definitions}
-    "${PROJECT_SOURCE_DIR}/src/agents/agent.cpp"
-    "${PROJECT_SOURCE_DIR}/src/agents/hub.cpp"
-    "${PROJECT_SOURCE_DIR}/src/agents/localities.cpp"
-    "${PROJECT_SOURCE_DIR}/src/model/model.cpp"
-    "${PROJECT_SOURCE_DIR}/src/model/coordinator_script.cpp"
-    "${PROJECT_SOURCE_DIR}/src/model/find_numbers.cpp"
-    "${PROJECT_SOURCE_DIR}/src/model/plate_script.cpp"
-)
-# what everything built from accretix_agent links: the hub needs these
-set(accretix_agent_libraries
-    HPX::hpx HPX::component_storage_component HPX::process_component
-    HPX::supervision_dispatch_component
-)
+# As HPX does: the program and the tests in bin, the libraries in lib, and the
+# plugin libraries with the kinds of agents in lib/hpx (see src/CMakeLists.txt).
+# The runtime looks for plugins in lib/hpx next to the directory of the
+# executable, so that every executable of the build finds them.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
 
 add_subdirectory(src)
 

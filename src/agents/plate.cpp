@@ -8,6 +8,7 @@
 // plate.hpp, and runs on the CPUs or on a Tensix core as a whole.
 
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 
 #include "tools/plate.hpp"
 
