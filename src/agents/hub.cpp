@@ -51,16 +51,26 @@ namespace agents {
         // that are still there are used. The host itself is only used if it
         // is alone: it must not fail, so it shouldn't do more than managing
         // the agents.
-        hpx::id_type next_place(hub_options const& options)
+        //
+        // Returns the locality with its epoch, for the calls through
+        // supervision. The localities of hpxrun.py and this one aren't
+        // supervised, their epoch is 0.
+        hpx::supervision::joined_peer next_place(hub_options const& options)
         {
             static std::atomic<std::size_t> next{0};
 
-            auto const places =
-                options.started && options.started.started() != 0 ?
-                options.started.alive() :
-                hpx::find_remote_localities();
+            std::vector<hpx::supervision::joined_peer> places;
+            if (options.started && options.started.started() != 0)
+            {
+                places = options.started.alive();
+            }
+            else
+            {
+                for (hpx::id_type const& l : hpx::find_remote_localities())
+                    places.push_back(hpx::supervision::joined_peer{.target = l});
+            }
             if (places.empty())
-                return hpx::find_here();
+                return hpx::supervision::joined_peer{.target = hpx::find_here()};
             // Only a counter: it orders nothing else, so relaxed suffices
             return places[next.fetch_add(1, std::memory_order_relaxed) %
                 places.size()];
@@ -73,19 +83,24 @@ namespace agents {
             agent a;
             hpx::id_type where;
 
+            // the epoch of where, for the calls through supervision (see
+            // next_place)
+            std::uint64_t epoch = 0;
+
             // counts the agent on a started locality, which leaves only once
             // no agent is there any more (see localities::occupy)
             std::shared_ptr<void> occupancy;
         };
 
         // An agent that is placed on a locality
-        placed_agent placed(
-            agent a, hpx::id_type const& where, hub_options const& options)
+        placed_agent placed(agent a, hpx::supervision::joined_peer const& place,
+            hub_options const& options)
         {
             std::shared_ptr<void> occupancy;
             if (options.started)
-                occupancy = options.started.occupy(where);
-            return {std::move(a), where, std::move(occupancy)};
+                occupancy = options.started.occupy(place.target);
+            return {std::move(a), place.target, place.join_epoch,
+                std::move(occupancy)};
         }
 
         // Moves an agent to the given locality. HPX migrates it, and its name
@@ -101,12 +116,13 @@ namespace agents {
         // The agent's state is the same as its last step returned it: only
         // the hub calls an agent, and only one step at a time, so nothing of
         // the agent runs or waits while it moves.
-        placed_agent move_to(agent const& a, hpx::id_type const& where,
+        placed_agent move_to(agent const& a,
+            hpx::supervision::joined_peer const& place,
             hub_options const& options)
         {
             return placed(agent(hpx::components::migrate<server::agent>(
-                              a.get_id(), where)),
-                where, options);
+                              a.get_id(), place.target)),
+                place, options);
         }
 
         // Moves an agent to the next place in turn (see move_to)
@@ -131,9 +147,9 @@ namespace agents {
             hpx::id_type const& hub, std::string const& name,
             hub_options const& options)
         {
-            hpx::id_type const where = next_place(options);
+            hpx::supervision::joined_peer const place = next_place(options);
             agent const a = hpx::new_<agent>(
-                hpx::named_target(where, hpx::find_root_locality()), c,
+                hpx::named_target(place.target, hpx::find_root_locality()), c,
                 m.get_id(), hub);
 
             hpx::error_code ec(hpx::throwmode::lightweight);
@@ -141,7 +157,7 @@ namespace agents {
             hpx::agas::register_name(hpx::launch::sync, name, a.get_id());
 
             // a's reference ends here, the name keeps the agent alive
-            return placed(agent(a.get_id().make_unmanaged()), where, options);
+            return placed(agent(a.get_id().make_unmanaged()), place, options);
         }
 
         // Parks an agent: HPX serializes it and keeps the bytes in the storage.
@@ -164,11 +180,11 @@ namespace agents {
         // as before, so everybody who knows the agent can go on using it.
         placed_agent unpark(hpx::id_type const& id, hub_options const& options)
         {
-            hpx::id_type const where = next_place(options);
+            hpx::supervision::joined_peer const place = next_place(options);
             return placed(
                 agent(hpx::components::migrate_from_storage<server::agent>(
-                    id, where)),
-                where, options);
+                    id, place.target)),
+                place, options);
         }
 
         // One step of the agent. If its locality is lost before the step has
@@ -224,8 +240,10 @@ namespace agents {
                 return;
             // A killed locality counts as alive until supervision notices
             // that it is gone. Kill each one only once.
-            for (hpx::id_type const& l : options.started.alive())
+            for (hpx::supervision::joined_peer const& peer :
+                options.started.alive())
             {
+                hpx::id_type const& l = peer.target;
                 if (!options.started.kill(l))
                     continue;
 
@@ -249,7 +267,7 @@ namespace agents {
                 return;
 
             shared.run_in_background(replace_when_gone(
-                options.started.leave(alive.front()), options));
+                options.started.leave(alive.front().target), options));
         }
 
         // The life of an agent, from the question to the answer. One HPX thread
@@ -666,7 +684,7 @@ namespace agents {
         // One round for each hub: until all questions have an answer
         while (answered != questions.size())
         {
-            hpx::id_type const where = options.started.start(false);
+            hpx::id_type const where = options.started.start(false).target;
             ++result.hubs;
             model const m = make_model(where);
             hub const h = create_hub(m, options, where);

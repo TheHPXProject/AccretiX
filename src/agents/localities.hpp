@@ -18,6 +18,7 @@
 #pragma once
 
 #include <hpx/hpx.hpp>
+#include <hpx/supervision_dispatch.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -83,10 +84,10 @@ namespace agents {
             ~started_localities();
 
             // see the client below
-            std::vector<hpx::id_type> alive() const;
+            std::vector<hpx::supervision::joined_peer> alive() const;
             std::size_t started() const;
             std::size_t gone() const;
-            hpx::id_type start(bool for_agents) const;
+            hpx::supervision::joined_peer start(bool for_agents) const;
             hpx::future<hpx::id_type> when_gone(
                 hpx::id_type const& locality) const;
             bool wait_until_unusable(hpx::id_type const& locality) const;
@@ -151,19 +152,21 @@ namespace agents {
         }
 
         // Starts one more locality, on the next host in turn, and waits until
-        // it has connected and joined the supervision. Returns its id.
+        // it has connected and joined the supervision. Returns how locality 0
+        // has joined it: its id (target), and its epoch (join_epoch), which
+        // calls through supervision need, see hpx::supervision::dispatch_work.
         //
         // \param for_agents  false: no agent is placed there, alive() leaves
         //                    it out. For the hub's own locality.
         //
         // Throws if that takes longer than the start_timeout of the options.
         // A locality that connects after that isn't used.
-        hpx::id_type start(bool for_agents = true) const;
+        hpx::supervision::joined_peer start(bool for_agents = true) const;
 
         // The localities that were started for agents and are still there,
         // are not about to leave, and aren't suspected by supervision of being
-        // lost
-        std::vector<hpx::id_type> alive() const;
+        // lost, with their epochs (see start)
+        std::vector<hpx::supervision::joined_peer> alive() const;
 
         // How many were started so far, and how many of them are gone
         std::size_t started() const;

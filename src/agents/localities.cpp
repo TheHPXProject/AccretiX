@@ -139,8 +139,8 @@ namespace agents {
         localities(localities const&) = delete;
         localities& operator=(localities const&) = delete;
 
-        hpx::id_type start(bool for_agents) const;
-        std::vector<hpx::id_type> alive() const;
+        hpx::supervision::joined_peer start(bool for_agents) const;
+        std::vector<hpx::supervision::joined_peer> alive() const;
         std::size_t started() const;
         std::size_t gone() const;
 
@@ -448,7 +448,8 @@ namespace agents {
         hpx::supervision::finalize();
     }
 
-    hpx::id_type localities::start(bool const for_agents) const
+    hpx::supervision::joined_peer localities::start(
+        bool const for_agents) const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
@@ -604,23 +605,23 @@ namespace agents {
                 .joined = joined,
                 .for_agents = for_agents});
         }
-        return id;
+        return joined;
     }
 
-    std::vector<hpx::id_type> localities::alive() const
+    std::vector<hpx::supervision::joined_peer> localities::alive() const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
         auto const d = data_;
 
         std::lock_guard<hpx::mutex> l(d->mtx);
-        std::vector<hpx::id_type> result;
+        std::vector<hpx::supervision::joined_peer> result;
         for (started_locality const& s : d->started)
         {
             if (s.for_agents && !s.gone.is_ready() && !s.occupied->leaving &&
                 !s.on_gone->is_suspected())
             {
-                result.push_back(s.id);
+                result.push_back(s.joined);
             }
         }
         return result;
@@ -919,7 +920,8 @@ namespace agents {
     // calls finish() if that hasn't happened yet.
     server::started_localities::~started_localities() = default;
 
-    std::vector<hpx::id_type> server::started_localities::alive() const
+    std::vector<hpx::supervision::joined_peer>
+    server::started_localities::alive() const
     {
         return started_->alive();
     }
@@ -939,7 +941,8 @@ namespace agents {
         started_->finish();
     }
 
-    hpx::id_type server::started_localities::start(bool const for_agents) const
+    hpx::supervision::joined_peer server::started_localities::start(
+        bool const for_agents) const
     {
         return started_->start(for_agents);
     }
@@ -1039,7 +1042,8 @@ namespace agents {
     }
 
     // The client sends each call to locality 0 and waits for the answer
-    std::vector<hpx::id_type> started_localities::alive() const
+    std::vector<hpx::supervision::joined_peer>
+    started_localities::alive() const
     {
         return hpx::async<server::started_localities::alive_action>(
             this->get_id())
@@ -1066,7 +1070,8 @@ namespace agents {
             this->get_id());
     }
 
-    hpx::id_type started_localities::start(bool const for_agents) const
+    hpx::supervision::joined_peer started_localities::start(
+        bool const for_agents) const
     {
         return hpx::async<server::started_localities::start_action>(
             this->get_id(), for_agents)
