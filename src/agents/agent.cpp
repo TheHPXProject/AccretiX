@@ -25,7 +25,7 @@ HPX_REGISTER_ACTION(
 HPX_REGISTER_DERIVED_COMPONENT_FACTORY(
     hpx::components::component<agents::server::agent>, agents_agent,
     "agents_agent_base")
-HPX_REGISTER_ACTION(
+HPX_REGISTER_ACTION_AND_FENCED(
     agents::server::agent::do_step_action, agents_agent_do_step_action)
 
 namespace agents {

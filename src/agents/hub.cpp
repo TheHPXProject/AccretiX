@@ -53,8 +53,9 @@ namespace agents {
         // the agents.
         //
         // Returns the locality with its epoch, for the calls through
-        // supervision. The localities of hpxrun.py and this one aren't
-        // supervised, their epoch is 0.
+        // supervision. Supervision here hasn't joined the localities of
+        // hpxrun.py, nor this one: their epoch is unjoined_epoch, calls to
+        // them don't go through supervision (see do_step).
         hpx::supervision::joined_peer next_place(hub_options const& options)
         {
             static std::atomic<std::size_t> next{0};
@@ -67,25 +68,31 @@ namespace agents {
             else
             {
                 for (hpx::id_type const& l : hpx::find_remote_localities())
-                    places.push_back(hpx::supervision::joined_peer{.target = l});
+                {
+                    places.push_back(hpx::supervision::joined_peer{.target = l,
+                        .join_epoch = hpx::supervision::unjoined_epoch});
+                }
             }
             if (places.empty())
-                return hpx::supervision::joined_peer{.target = hpx::find_here()};
+            {
+                return hpx::supervision::joined_peer{.target = hpx::find_here(),
+                    .join_epoch = hpx::supervision::unjoined_epoch};
+            }
             // Only a counter: it orders nothing else, so relaxed suffices
             return places[next.fetch_add(1, std::memory_order_relaxed) %
                 places.size()];
         }
 
         // An agent, and the locality it lives on. The hub chooses the place
-        // itself, so it knows it without asking AGAS.
+        // itself, so it knows it without asking AGAS. Its id names locality 0,
+        // which manages it, not the place (see create).
         struct placed_agent
         {
             agent a;
-            hpx::id_type where;
 
-            // the epoch of where, for the calls through supervision (see
-            // next_place)
-            std::uint64_t epoch = 0;
+            // the locality, with the epoch for the calls through supervision
+            // (see next_place)
+            hpx::supervision::joined_peer place;
 
             // counts the agent on a started locality, which leaves only once
             // no agent is there any more (see localities::occupy)
@@ -99,8 +106,7 @@ namespace agents {
             std::shared_ptr<void> occupancy;
             if (options.started)
                 occupancy = options.started.occupy(place.target);
-            return {std::move(a), place.target, place.join_epoch,
-                std::move(occupancy)};
+            return {std::move(a), place, std::move(occupancy)};
         }
 
         // Moves an agent to the given locality. HPX migrates it, and its name
@@ -190,9 +196,20 @@ namespace agents {
         // One step of the agent. If its locality is lost before the step has
         // ended, this throws: HPX completes the calls to a component that can
         // migrate once the locality it lives on is lost.
+        //
+        // On a locality that supervision has joined, the step goes through
+        // supervision: it doesn't run if supervision here has found that
+        // locality lost, or it is no longer the incarnation that was joined.
+        // Then this throws hpx::error::target_fenced, before anything is
+        // sent: the agent is treated as lost, and a new one continues, as for
+        // any other error. If the agent itself is gone, it can't be resolved
+        // any more, and this throws another error, before supervision checks
+        // anything.
         conversation do_step(placed_agent const& p)
         {
-            return p.a.do_step().get();
+            if (p.place.join_epoch == hpx::supervision::unjoined_epoch)
+                return p.a.do_step().get();
+            return p.a.do_step(p.place).get();
         }
 
         // What all agents share while they run
@@ -320,9 +337,9 @@ namespace agents {
                 hpx::agas::unregister_name(hpx::launch::sync, name, ec);
             });
 
-            // empty while there is no agent: at the start, and after one was
+            // without an agent (p.a is empty) at the start, and after one was
             // lost
-            std::optional<placed_agent> p;
+            placed_agent p;
 
             // whether the hub gave up the agent itself, for tests
             bool lost_on_purpose = false;
@@ -335,22 +352,22 @@ namespace agents {
                     // Creating can fail as well: the agent moves at once, and
                     // its new locality may have ended just now, before
                     // supervision has noticed it.
-                    if (!p)
+                    if (!p.a)
                         p = create(c, m, hub, name, options);
 
                     // A locality that is about to leave waits until its
                     // agents have gone. They are parked here, with all their
                     // state, and come back on another locality.
                     if (options.started &&
-                        options.started.leaving(p->where))
+                        options.started.leaving(p.place.target))
                     {
-                        hpx::id_type const id = park(*p, storage);
-                        p.reset();    // gives up its place there
+                        hpx::id_type const id = park(p, storage);
+                        p = {};    // gives up its place there
                         p = unpark(id, options);
                         ++o.cleared;
                     }
 
-                    c = do_step(*p);
+                    c = do_step(p);
                     if (c.is_done())
                         break;
 
@@ -381,14 +398,14 @@ namespace agents {
                     }
                     if (options.move_every != 0 && n % options.move_every == 0)
                     {
-                        p = move(*p, options);
+                        p = move(p, options);
                         ++o.moved;
                     }
                     if (options.park_every != 0 && n % options.park_every == 0)
                     {
                         // A real hub would wait here until there is something
                         // to do for the agent, or a locality to live on.
-                        hpx::id_type const id = park(*p, storage);
+                        hpx::id_type const id = park(p, storage);
                         p = unpark(id, options);
                         ++o.parked;
                     }
@@ -400,12 +417,13 @@ namespace agents {
                     // step is done twice, which does no harm: all tools give
                     // the same result again.
                     o.reasons.push_back(hpx::get_error_what(e));
-                    std::optional<hpx::id_type> where;
-                    if (p)
+                    // the agent's locality, empty if there was no agent
+                    hpx::id_type where;
+                    if (p.a)
                     {
                         ++o.restored;
-                        where = p->where;
-                        p.reset();
+                        where = p.place.target;
+                        p = {};
                     }
 
                     // The locality of the agent may have ended just now. Until
@@ -418,7 +436,7 @@ namespace agents {
                     if (!std::exchange(lost_on_purpose, false) && where &&
                         options.started)
                     {
-                        options.started.wait_until_unusable(*where);
+                        options.started.wait_until_unusable(where);
                     }
                 }
             }

@@ -13,6 +13,7 @@
 #pragma once
 
 #include <hpx/hpx.hpp>
+#include <hpx/supervision_dispatch.hpp>
 
 #include "agents/agent_base.hpp"
 #include "agents/conversation.hpp"
@@ -135,6 +136,14 @@ namespace agents {
             services services_;
         };
     }    // namespace server
+}    // namespace agents
+
+// do_step can be called through supervision as well (see agent::do_step). The
+// client below uses the fenced action, so this has to come before it.
+HPX_REGISTER_ACTION_AND_FENCED_DECLARATION(
+    agents::server::agent::do_step_action, agents_agent_do_step_action)
+
+namespace agents {
 
     // The client: refers to an agent wherever it is, also after it has moved
     class agent : public hpx::components::client_base<agent, server::agent>
@@ -156,6 +165,18 @@ namespace agents {
         {
             return hpx::async<server::agent::do_step_action>(this->get_id());
         }
+
+        // The same, through supervision, for an agent that lives on the
+        // locality place, which was joined with place.join_epoch. The step
+        // runs only as long as that locality is still the incarnation that was
+        // joined, and supervision has found nothing wrong with it. Otherwise
+        // the future gets hpx::error::target_fenced, and the step doesn't run.
+        hpx::future<conversation> do_step(
+            hpx::supervision::joined_peer const& place) const
+        {
+            return hpx::supervision::dispatch_work<
+                server::agent::do_step_action>(this->get_id(), place);
+        }
     };
 
     // Creates an agent here again, from its saved state. It continues after the
@@ -164,6 +185,3 @@ namespace agents {
     agent restore_agent(saved_state const& s, hpx::id_type const& model,
         hpx::id_type const& hub = hpx::invalid_id);
 }    // namespace agents
-
-HPX_REGISTER_ACTION_DECLARATION(
-    agents::server::agent::do_step_action, agents_agent_do_step_action)
