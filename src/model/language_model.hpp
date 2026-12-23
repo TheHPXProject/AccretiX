@@ -29,6 +29,11 @@ namespace agents {
     // into a call of a tool. Nothing constrains the reply yet: a call that
     // doesn't fit becomes an error step, which the model sees the next time.
     //
+    // With sessions, the engine keeps the cache of each agent's conversation
+    // after a step, and the next step of that agent prefills only what is
+    // new. That needs a prompt that continues the previous prompt and its
+    // reply, see with_generation_prompts in language_model.cpp.
+    //
     // The interface doesn't show llama.cpp, so that only the file that
     // implements it needs llama.cpp's headers.
     class language_model
@@ -39,8 +44,10 @@ namespace agents {
         // \param threads  the number of llama.cpp's compute threads
         // \param grammar  whether the replies follow the grammar of the
         //                 template, which allows only valid calls
+        // \param sessions whether the cache of each conversation is kept
+        //                 between its steps
         language_model(std::string const& path, std::size_t places, int threads,
-            bool grammar = false);
+            bool grammar = false, bool sessions = true);
 
         // stops the engine, and frees the model
         ~language_model();
@@ -59,5 +66,6 @@ namespace agents {
         struct impl;
         std::unique_ptr<impl> impl_;
         bool use_grammar_;
+        bool use_sessions_;
     };
 }    // namespace agents

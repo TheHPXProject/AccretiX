@@ -9,6 +9,7 @@
 #include "model/language_model.hpp"
 
 #include "agents/definition.hpp"
+#include "agents/router.hpp"
 
 // llama.cpp: the model and its chat templates
 #include "chat.h"
@@ -20,14 +21,18 @@
 #include "engine.h"
 #include "types.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <regex>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -211,8 +216,11 @@ namespace agents {
 
         // The conversation as messages of a chat: the question, and for each
         // step the call of the model and the result of the tool
-        std::vector<common_chat_msg> to_messages(
-            definition const& d, conversation const& c)
+        // \param replies  the model's own text of the replies, by step, as far
+        //                 as it is known; a step whose text isn't known is
+        //                 written as the call that was parsed from it
+        std::vector<common_chat_msg> to_messages(definition const& d,
+            conversation const& c, std::vector<std::string> const& replies)
         {
             std::vector<common_chat_msg> messages;
 
@@ -230,11 +238,22 @@ namespace agents {
             {
                 step const& s = c.steps[i];
 
+                // The reply as the model wrote it, so that the prompt
+                // continues the previous prompt and its reply (see
+                // with_generation_prompts). The template writes the
+                // arguments of a parsed call in its own way: 0.0 where the
+                // model wrote 0, for instance.
+                std::string const* const text =
+                    i < replies.size() && !replies[i].empty() ? &replies[i] :
+                                                                nullptr;
+
                 // a reply that wasn't a call
                 if (s.call.name.empty())
                 {
                     common_chat_msg assistant;
                     assistant.role = "assistant";
+                    if (text != nullptr)
+                        assistant.content = *text;
                     messages.push_back(std::move(assistant));
 
                     common_chat_msg again;
@@ -249,8 +268,11 @@ namespace agents {
 
                 common_chat_msg assistant;
                 assistant.role = "assistant";
-                assistant.tool_calls.push_back(
-                    {s.call.name, to_arguments(d, s.call), id});
+                if (text != nullptr)
+                    assistant.content = *text;
+                else
+                    assistant.tool_calls.push_back(
+                        {s.call.name, to_arguments(d, s.call), id});
                 messages.push_back(std::move(assistant));
 
                 common_chat_msg result;
@@ -261,6 +283,86 @@ namespace agents {
                 messages.push_back(std::move(result));
             }
             return messages;
+        }
+
+        // what tells the conversations apart, also in the engine's sessions
+        std::string conversation_key(conversation const& c)
+        {
+            return c.kind.name + "#" + std::to_string(c.number) + "#" +
+                c.question;
+        }
+
+        // The prompt as the model saw it when it wrote the replies in it.
+        //
+        // The generation prompt that ends a prompt can be more than the
+        // beginning of a reply in the history: with thinking off, Qwen3's
+        // template ends the prompt with an empty think block, but writes the
+        // replies in the history without it. A prompt then differs from the
+        // previous prompt and its reply before the end of the previous
+        // prompt, and the engine trims and prefills all that follows. Here
+        // each reply in the history begins with the whole generation prompt
+        // again, so that a prompt continues the previous one and its reply.
+        //
+        // The beginning of a reply is the longest beginning of the generation
+        // prompt that the history has (for Qwen3: <|im_start|>assistant\n),
+        // at least two tokens long, so that it isn't the beginning of every
+        // message. Nothing changes if the history has no reply yet, or if its
+        // replies have the whole generation prompt already.
+        std::vector<llama_token> with_generation_prompts(
+            std::vector<llama_token> const& prompt,
+            std::vector<llama_token> const& generation)
+        {
+            if (generation.size() < 3 || prompt.size() < generation.size() ||
+                !std::equal(
+                    generation.rbegin(), generation.rend(), prompt.rbegin()))
+            {
+                return prompt;
+            }
+            auto const history_end =
+                prompt.end() - static_cast<std::ptrdiff_t>(generation.size());
+
+            auto const lengths =
+                std::views::iota(std::size_t(2), generation.size()) |
+                std::views::reverse;
+            auto const longest =
+                std::ranges::find_if(lengths, [&](std::size_t const n) {
+                    return std::search(prompt.begin(), history_end,
+                               generation.begin(),
+                               generation.begin() +
+                                   static_cast<std::ptrdiff_t>(n)) !=
+                        history_end;
+                });
+            if (longest == lengths.end())
+                return prompt;
+
+            std::span<llama_token const> const head =
+                std::span(generation).first(*longest);
+            std::span<llama_token const> const rest =
+                std::span(generation).subspan(*longest);
+
+            std::vector<llama_token> result;
+            result.reserve(prompt.size() + 16 * rest.size());
+            auto from = prompt.begin();
+            while (true)
+            {
+                auto const at =
+                    std::search(from, history_end, head.begin(), head.end());
+                result.insert(result.end(), from, at);
+                if (at == history_end)
+                    break;
+
+                auto const after =
+                    at + static_cast<std::ptrdiff_t>(head.size());
+                result.insert(result.end(), head.begin(), head.end());
+                bool const has_rest = static_cast<std::size_t>(
+                                          history_end - after) >= rest.size() &&
+                    std::equal(rest.begin(), rest.end(), after);
+                if (!has_rest)
+                    result.insert(result.end(), rest.begin(), rest.end());
+                from = after;
+            }
+            result.insert(result.end(), history_end, prompt.end());
+            return result;
         }
 
         // llama.cpp's backend is set up once per process
@@ -287,6 +389,11 @@ namespace agents {
 
         std::atomic<std::int32_t> next_request{0};
 
+        // With sessions: the text of each reply of each agent's conversation,
+        // by step, until the agent answers
+        hpx::mutex replies_mutex;
+        std::map<std::string, std::vector<std::string>> replies;
+
         ~impl()
         {
             if (decoder)
@@ -305,9 +412,11 @@ namespace agents {
     };
 
     language_model::language_model(std::string const& path,
-        std::size_t const places, int const threads, bool const grammar)
+        std::size_t const places, int const threads, bool const grammar,
+        bool const sessions)
       : impl_(std::make_unique<impl>())
       , use_grammar_(grammar)
+      , use_sessions_(sessions)
     {
         init_llama();
 
@@ -360,13 +469,74 @@ namespace agents {
 
     language_model::~language_model() = default;
 
+    namespace {
+
+        // the call of a tool in a reply, parsed with the parser that belongs
+        // to the template
+        //
+        // \param calls  the number of calls the parser found in the reply; a
+        //               reply that the parser can't read counts as one
+        tool_call parse_reply(definition const& d, common_chat_session& session,
+            common_chat_input const& reply, std::size_t& calls)
+        {
+            calls = 1;
+            common_chat_msg message;
+            try
+            {
+                message = session.finish(reply);
+            }
+            catch (std::exception const&)
+            {
+                // Not a valid call, for instance arithmetic where a number should
+                // be ({"value": 45.46 - 12.74}). If it names a tool, it is a call
+                // with an argument that isn't a number: the model sees that error
+                // and can give the number itself.
+                std::smatch name;
+                static std::regex const named(
+                    R"re("name"\s*:\s*"([a-z_]+)")re");
+                if (std::regex_search(reply.text, name, named))
+                {
+                    if (tool const* t = d.find_tool(name[1].str()))
+                    {
+                        return from_expressions(*t, reply.text);
+                    }
+                }
+                return {};
+            }
+
+            calls = message.tool_calls.size();
+            if (message.tool_calls.empty())
+                return {};
+
+            common_chat_tool_call const& call = message.tool_calls.front();
+            tool const* t = d.find_tool(call.name);
+            if (t == nullptr)
+                return {call.name, {}};
+            return from_arguments(*t, call.arguments);
+        }
+    }    // namespace
+
     tool_call language_model::next_call(conversation const& c)
     {
         definition const& d = get_definition(c.kind);
 
+        // The router asks once for each question: its cache isn't kept.
+        bool const keep = use_sessions_ && c.kind.name != router_name;
+        std::string const key = keep ? conversation_key(c) : std::string();
+        std::vector<std::string> replies;
+        if (keep)
+        {
+            std::lock_guard<hpx::mutex> lock(impl_->replies_mutex);
+            if (auto const it = impl_->replies.find(key);
+                it != impl_->replies.end())
+            {
+                replies = it->second;
+            }
+        }
+
         // the chat, with the tools, as the template of the model writes it
         common_chat_templates_inputs inputs;
-        inputs.messages = to_messages(d, c);
+        inputs.messages = to_messages(d, c, replies);
         inputs.tools = chat_tools(d);
         inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
         inputs.parallel_tool_calls = false;
@@ -381,6 +551,15 @@ namespace agents {
         request.prompt_tokens = common_tokenize(impl_->vocab,
             session.prompt().str(), /*add_special=*/false,
             /*parse_special=*/true);
+
+        if (keep)
+        {
+            request.prompt_tokens =
+                with_generation_prompts(request.prompt_tokens,
+                    common_tokenize(impl_->vocab, session.generation_prompt(),
+                        /*add_special=*/false, /*parse_special=*/true));
+            request.session_id = key;
+        }
         request.decode_budget = max_reply_tokens;
 
         // The grammar of the template allows only valid calls of the tools.
@@ -403,7 +582,7 @@ namespace agents {
         request_result const result =
             impl_->decoder->submit_request(std::move(request)).result.get();
 
-        // the reply, parsed with the parser that belongs to the template
+        // the reply, up to its end
         common_chat_input reply;
         for (llama_token const token : result.generated_tokens)
         {
@@ -412,36 +591,28 @@ namespace agents {
             reply.append(
                 common_token_to_piece(impl_->vocab, token, true), token);
         }
-        common_chat_msg message;
-        try
+        std::size_t calls = 0;
+        tool_call call = parse_reply(d, session, reply, calls);
+
+        // Only the first call of a reply runs. A reply with several calls is
+        // written into the history as that call, not as its text: with the
+        // text, the model sees calls without results, and takes the one
+        // result for all (it answered with the first of two temperatures
+        // it had asked for at once).
+        if (keep)
         {
-            message = session.finish(reply);
-        }
-        catch (std::exception const&)
-        {
-            // Not a valid call, for instance arithmetic where a number should
-            // be ({"value": 45.46 - 12.74}). If it names a tool, it is a call
-            // with an argument that isn't a number: the model sees that error
-            // and can give the number itself.
-            std::smatch name;
-            static std::regex const named(R"re("name"\s*:\s*"([a-z_]+)")re");
-            if (std::regex_search(reply.text, name, named))
+            std::lock_guard<hpx::mutex> lock(impl_->replies_mutex);
+            if (call.name == "answer")
             {
-                if (tool const* t = d.find_tool(name[1].str()))
-                {
-                    return from_expressions(*t, reply.text);
-                }
+                impl_->replies.erase(key);
             }
-            return {};
+            else
+            {
+                std::vector<std::string>& texts = impl_->replies[key];
+                texts.resize(c.steps.size() + 1);
+                texts[c.steps.size()] = calls <= 1 ? reply.text : std::string();
+            }
         }
-
-        if (message.tool_calls.empty())
-            return {};
-
-        common_chat_tool_call const& call = message.tool_calls.front();
-        tool const* t = d.find_tool(call.name);
-        if (t == nullptr)
-            return {call.name, {}};
-        return from_arguments(*t, call.arguments);
+        return call;
     }
 }    // namespace agents
