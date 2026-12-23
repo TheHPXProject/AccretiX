@@ -155,7 +155,7 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 
 **Missing**
 
-- **[Hub step 7](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L137):** [`hpx::finalize`](https://docs.hpx.dev/latest/html/libs/full/init_runtime/api/finalize_hpx_finalize.html) should end the started localities. 13 of 16 tests passed before #8729’s ring fix landed; to be checked again on master, then run on the card.
+- **[Hub step 7](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L137):** [`hpx::finalize`](https://docs.hpx.dev/latest/html/libs/full/init_runtime/api/finalize_hpx_finalize.html) ends the started localities: in review in [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11). Against HPX master `474bfc52d0` all 31 tests pass, the 9 with started localities in 10 of 10 rounds (medusa09, 2026-12-23). Still to be run on the card.
 - **Stage 3 with Tensix cores on the card** ([step 7f](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/21-tensix-cores-in-accretix/README.md?plain=1#L198)): kills, parks and moves of agents that hold Tensix cores, and the time to recover.
 - **A Windows problem:** in HPX’s test [`supervision_dispatch.discovery_lost_locality`](https://github.com/TheHPXProject/hpx/blob/master/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp) ([`test_slow_locality`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp#L129)), the join of a live peer took more than 5 s when a slow peer was in the same discovery pass. Seen in the MSVC CI on 2026-12-22, on two unrelated PRs; not investigated yet.
 - **Open supervision PRs in HPX** (milestone 2.2.0) that AccretiX will want: see section 6.
@@ -272,7 +272,7 @@ HPX’s parallel algorithms with [`par_simd.on`](https://github.com/TheHPXProjec
 - [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html): HPX hands them to the executor as lambdas; named chunk functions in HPX are the maintainer’s decision.
 - Data outside L1 (staging from DRAM, phase 6, not started).
 - Fusion of several loops, and element types besides `float`.
-- Registering `tensix` as a device kind with HPX’s executor-kind defaults (possible since [hpx#8894](https://github.com/TheHPXProject/hpx/pull/8894)).
+- Registering `tensix` as a device kind with HPX’s executor-kind defaults (possible since [hpx#8894](https://github.com/TheHPXProject/hpx/pull/8894)): in review in [hpx-blackhole-modules#35](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/35), CI green.
 - Starting the cores in parallel: about 3 µs per core one after the other today, so more than 8 cores lose on small sizes.
 
 ### 5.9 Simulations: rod, plate, and the missing third one
