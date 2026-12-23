@@ -10,7 +10,7 @@ This is a living document. Whoever changes the state it describes (a step done, 
 
 AccretiX has its core working: agents answer questions about two simulations on the host and the card’s four RISC-V nodes, survive localities that join, leave and are killed, and run their kernels on Tensix cores. Missing are the language model on the Tensix cores, the state stores, the MCP server, a third simulation and more cards. This document is for people who want to contribute: what AccretiX is meant to become, what works, what is missing, and where each missing piece starts.
 
-The machine with the Blackhole card was down from 2026-12-22 to 2026-12-23; what was only on it is accounted for in section 9. The state here is rebuilt from GitHub (the pull requests of [AccretiX](https://github.com/TheHPXProject/AccretiX), [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) and [HPX](https://github.com/TheHPXProject/hpx)) and from the study [hpx-tenstorrent-p150a](https://github.com/TheHPXProject/hpx-tenstorrent-p150a). Work that was only on that machine is listed in section 9.
+The machine with the Blackhole card was down from 2026-12-22 20:29 to 2026-12-23 08:18, and again since 2026-12-23 11:20; what was only on it is accounted for in section 9. The state here is rebuilt from GitHub (the pull requests of [AccretiX](https://github.com/TheHPXProject/AccretiX), [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) and [HPX](https://github.com/TheHPXProject/hpx)) and from the study [hpx-tenstorrent-p150a](https://github.com/TheHPXProject/hpx-tenstorrent-p150a). Since 2026-12-23, what is found, measured and decided for AccretiX is recorded in the study [AccretiX-study](https://github.com/TheHPXProject/AccretiX-study), with a chapter for each workstream of section 5 and a dated [progress log](https://github.com/TheHPXProject/AccretiX-study/blob/main/progress.md). Work that was only on that machine is listed in section 9.
 
 ## 1. What AccretiX is
 
@@ -40,7 +40,7 @@ The target is one HPX program over the x86 host and the card’s four RISC-V nod
 
 ![One HPX program spans the x86 host and the RISC-V cluster on the card](docs/accretix-architecture.svg)
 
-The MCP server, the KV-store backup, the card-to-card link and more cards are planned, not built. Host and card talk over TCP today, through the card’s virtual network; the nodes talk to each other over the network-on-chip.
+The MCP server, the KV-store backup, the card-to-card link and more cards are planned, not built. Host and card talk over TCP today, through the card’s virtual network, and so do the nodes in AccretiX’s runs: the network-on-chip parcelport (5.10) doesn’t take localities that come and go yet.
 
 | part | what it does | where it runs | state |
 | --- | --- | --- | --- |
@@ -73,6 +73,7 @@ AccretiX itself is one repository; most of what it stands on lives in seven othe
 | [TheHPXProject/tt-metal](https://github.com/TheHPXProject/tt-metal), branch [`hpx/v0.85.0-rc1`](https://github.com/TheHPXProject/tt-metal/tree/hpx/v0.85.0-rc1) | tt-metal with the export of command lists and the replay library [`tt_metal_replay`](https://github.com/TheHPXProject/tt-metal/tree/hpx/v0.85.0-rc1/tt_metal/replay) |
 | [TheHPXProject/blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) | what the card needs: Linux on the four nodes, the host in their network, the [`bh_nodes`](https://github.com/TheHPXProject/blackhole-card-setup/blob/main/driver/bh_nodes.c) kernel module, sfpi and ttsim |
 | [TheHPXProject/rvv](https://github.com/TheHPXProject/rvv) | the RVV SIMD library behind HPX’s RVV datapar backend |
+| [TheHPXProject/AccretiX-study](https://github.com/TheHPXProject/AccretiX-study) | the study of AccretiX since 2026-12-23: what was found, measured and decided, by workstream, and a dated progress log; the work before is summarized there and linked |
 | [TheHPXProject/hpx-tenstorrent-p150a](https://github.com/TheHPXProject/hpx-tenstorrent-p150a) | the study: every measurement, decision and plan, by chapter. Chapter 16 is the vision, 17 the demonstrator, 21 the Tensix cores in AccretiX, 22 the datapar backend |
 | [RohanOnKeys/InferX](https://github.com/RohanOnKeys/InferX) | the approach behind the KV backup’s measurements (5.3); BSL-1.0, like HPX |
 
@@ -122,7 +123,7 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 
 - **The hub as an agent** ([step 21a4](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/21-tensix-cores-in-accretix/README.md?plain=1#L251)): the hub derives from [`agent_base`](https://github.com/TheHPXProject/AccretiX/blob/6c89d27c0c1a94778d463fafc44aba87b5b7ba5d/src/agents/agent_base.hpp#L110) and can migrate.
 - **What an agent is made of** (agreed 2026-12-21, not built): an [`agent_base`](https://github.com/TheHPXProject/AccretiX/blob/6c89d27c0c1a94778d463fafc44aba87b5b7ba5d/src/agents/agent_base.hpp#L110) component with `save` and `stop`; one agent class whose kinds differ only by their definitions; services as classes of their own (the model, the KV backup, the conversation store, the owner of the card).
-- **Agents as plugins** (decided 2026-12-22): kinds of agents in plugin libraries, through `hpx::get_plugin_factory` ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), merged 2026-12-23). In review in [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12): the rod, the plate and the coordinator are the plugin library `accretix_heat`, loaded from `lib/hpx` next to the program. A kind with a component of its own (`ACCRETIX_REGISTER_AGENT_COMPONENT`) is not tried yet.
+- **Agents as plugins** (decided 2026-12-22): kinds of agents in plugin libraries, through `hpx::get_plugin_factory` ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), merged 2026-12-23). Merged in [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12) (2026-12-23): the rod, the plate and the coordinator are the plugin library `accretix_heat`, loaded from `lib/hpx` next to the program. A kind with a component of its own (`ACCRETIX_REGISTER_AGENT_COMPONENT`) is not tried yet.
 - A generic coordinator (today it knows rod and plate by name), and a router that chooses between implementations of the same problem.
 - The hub’s role name `/0/accretix/hub`.
 - Stable handles for rebuilt agents (proposed: AGAS names `/0/agents/<n>`).
@@ -150,14 +151,14 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
   - [#8745](https://github.com/TheHPXProject/hpx/pull/8745): the id of a launched locality.
   - [#8754](https://github.com/TheHPXProject/hpx/pull/8754): parcels that arrive early.
   - [#8750](https://github.com/TheHPXProject/hpx/pull/8750): the heartbeat of a locality that is still discovering its peers.
-  - No merged fix named in the study for rows 7, 15 and 18 of [chapter 17’s table](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/tree/main/17-demonstrator): row 7 (`completed` passed on to the observers) was done on a local branch; rows 15 (a failed delivery to an observer fences the sender) and 18 (`on_migrated` called under an AGAS lock) are to be decided.
+  - No merged fix for rows 7, 11 and 18 of [chapter 17’s table](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/tree/main/17-demonstrator): rows 7 (`completed` passed on to the observers) and 11 (suspicion through `losing_locality`) were done on a local branch, without a pull request; row 18 (`on_migrated` called under an AGAS lock) is to be decided. Row 15 (a failed delivery to an observer fences the sender) was fixed by [#8740](https://github.com/TheHPXProject/hpx/pull/8740) ([AccretiX-study, chapter 03](https://github.com/TheHPXProject/AccretiX-study/tree/main/03-localities)).
 - Also merged: [#8873](https://github.com/TheHPXProject/hpx/pull/8873) ([`dispatch_work`](https://docs.hpx.dev/latest/html/components/supervision_dispatch/docs/index.html#_CPPv4I0DpEN3hpx11supervision13dispatch_workEDcRKN3hpx7id_typeENSt8uint64_tEDpRR2Ts) to migratable targets), [#8883](https://github.com/TheHPXProject/hpx/pull/8883), [#8895](https://github.com/TheHPXProject/hpx/pull/8895) (sync launch with an early exit), [#8899](https://github.com/TheHPXProject/hpx/pull/8899) (locality ids never reused).
 
 **Missing**
 
-- **[Hub step 7](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L137):** [`hpx::finalize`](https://docs.hpx.dev/latest/html/libs/full/init_runtime/api/finalize_hpx_finalize.html) ends the started localities: in review in [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11). Against HPX master `474bfc52d0` all 31 tests pass, the 9 with started localities in 10 of 10 rounds (medusa09, 2026-12-23). Still to be run on the card.
+- **[Hub step 7](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L137):** [`hpx::finalize`](https://docs.hpx.dev/latest/html/libs/full/init_runtime/api/finalize_hpx_finalize.html) ends the started localities: merged in [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11) (2026-12-23). Against HPX master `474bfc52d0` all 31 tests pass, the 9 with started localities in 10 of 10 rounds (medusa09, 2026-12-23). Still to be run on the card.
 - **Stage 3 with Tensix cores on the card** ([step 7f](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/21-tensix-cores-in-accretix/README.md?plain=1#L198)): kills, parks and moves of agents that hold Tensix cores, and the time to recover.
-- **A Windows problem:** in HPX’s test [`supervision_dispatch.discovery_lost_locality`](https://github.com/TheHPXProject/hpx/blob/master/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp) ([`test_slow_locality`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp#L129)), the join of a live peer took more than 5 s when a slow peer was in the same discovery pass. Seen in the MSVC CI on 2026-12-22, on two unrelated PRs; not investigated yet.
+- **`discovery_lost_locality` in HPX’s CI** ([`supervision_dispatch.discovery_lost_locality`](https://github.com/TheHPXProject/hpx/blob/master/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp)): the test hangs now and then until the timeout, on all platforms (Windows Release 4 times, Linux Debug 3 times, macOS Debug once, 2026-12-19 to 2026-12-23), always right after `discovery_auto_join`, without a failed check. Separately, in [`test_slow_locality`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp#L129) the join of a live peer took more than 5 s when a slow peer was in the same discovery pass, in the MSVC CI on 2026-12-22, on two unrelated PRs. Neither reproduced on Rostam, also not in CI’s image; [#8919](https://github.com/TheHPXProject/hpx/pull/8919) adds progress lines to the test, so that the next hang names the step that waits ([AccretiX-study, chapter 03](https://github.com/TheHPXProject/AccretiX-study/tree/main/03-localities)).
 - **Open supervision PRs in HPX** (milestone 2.2.0) that AccretiX will want: see section 6.
 - [`hpx.enable_fault_tolerance`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/libs/core/runtime_configuration/src/runtime_configuration.cpp#L206) has to stay off: with it, messages to an unreachable locality stay queued and supervision doesn’t notice the loss. Whether that can change is open.
 
@@ -272,7 +273,7 @@ HPX’s parallel algorithms with [`par_simd.on`](https://github.com/TheHPXProjec
 - [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html): HPX hands them to the executor as lambdas; named chunk functions in HPX are the maintainer’s decision.
 - Data outside L1 (staging from DRAM, phase 6, not started).
 - Fusion of several loops, and element types besides `float`.
-- Registering `tensix` as a device kind with HPX’s executor-kind defaults (possible since [hpx#8894](https://github.com/TheHPXProject/hpx/pull/8894)): in review in [hpx-blackhole-modules#35](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/35), CI green.
+- Registering `tensix` as a device kind with HPX’s executor-kind defaults (possible since [hpx#8894](https://github.com/TheHPXProject/hpx/pull/8894)): merged in [hpx-blackhole-modules#35](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/35) (2026-12-23).
 - Starting the cores in parallel: about 3 µs per core one after the other today, so more than 8 cores lose on small sizes.
 
 ### 5.9 Simulations: rod, plate, and the missing third one
@@ -313,12 +314,11 @@ Single-card assumptions to remove: [`card_node()`](https://github.com/TheHPXProj
 
 ## 6. Open HPX pull requests that AccretiX needs or uses
 
-Three are on the 2.1.0 milestone; the rest wait for 2.2.0.
+Two are on the 2.1.0 milestone; the rest wait for 2.2.0. [#8901](https://github.com/TheHPXProject/hpx/pull/8901) (a message lost to a killed locality reported to its write handlers) was merged on 2026-12-23.
 
 | PR | what | milestone |
 | --- | --- | --- |
 | [#8887](https://github.com/TheHPXProject/hpx/pull/8887) | explicit locality names (`hpx.locality_name`), checkpoints that refer to localities by name | 2.1.0 |
-| [#8901](https://github.com/TheHPXProject/hpx/pull/8901) | report a message lost to a killed locality to its write handlers (draft) | 2.1.0 |
 | [#8902](https://github.com/TheHPXProject/hpx/pull/8902) | re-create stored components without knowing their type | 2.1.0 |
 | [#8869](https://github.com/TheHPXProject/hpx/pull/8869) | component storage: ask the storage if its answer was lost | 2.2.0 |
 | [#8853](https://github.com/TheHPXProject/hpx/pull/8853) | delete pending [`named_target`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/libs/full/distribution_policies/include/hpx/distribution_policies/named_target_distribution_policy.hpp#L194) objects when an owner is lost | 2.2.0 |
@@ -341,7 +341,7 @@ Most of AccretiX can be developed and tested without a card.
 
 Good first contributions, roughly by size:
 
-- The Windows discovery delay (5.2).
+- The hang and the delay of `discovery_lost_locality` in HPX’s CI (5.2).
 - The MCP server over stdio ([step 21b](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/21-tensix-cores-in-accretix/README.md?plain=1#L252), 5.4).
 - The conversation store ([step 21a3](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/21-tensix-cores-in-accretix/README.md?plain=1#L250), 5.3).
 - A new kind of agent: the N-body agent, or one for a simulation of your own (5.9).
@@ -358,9 +358,9 @@ Good first contributions, roughly by size:
 
 ## 9. What is not on GitHub
 
-The card machine is back (2026-12-23). What was only on it:
+The card machine was back on 2026-12-23 at 08:18 and went down again at 11:20; it is down at this update. What was only on it:
 
-- The AccretiX branch `agent-plugins` (the plugin library `accretix_heat`): rebased onto `main` and in review as [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12), on [hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896) (merged 2026-12-23).
+- The AccretiX branch `agent-plugins` (the plugin library `accretix_heat`): rebased onto `main` and merged as [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12) (2026-12-23), on [hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896) (merged 2026-12-23).
 - The results of the card runs started on 2026-12-22: lost, or rather never made. The machine went down during the check before the first round (5.10), so the runs themselves (the parcelport through the uncached aliases, completion reports, timing, the tuner) never ran and have to be redone. The check left no logs.
 - Local builds, run directories, and local branches that were backups, integration-only merges or prototypes: kept in a backup off the machine, not on GitHub; nothing in them is needed to continue. A WIP prototype of the replay in hpx-blackhole-modules (before the split of the module) is among them.
 - Not lost: the hub’s rework for stage 3, listed in the study’s [HANDOVER.md](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/main/HANDOVER.md#the-hub-of-the-demonstrator-on-these-changes) (section “The hub of the demonstrator on these changes”), not in chapter 17. [Steps 1](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L131) to [6](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L136) ([`5ce8b21`](https://github.com/TheHPXProject/AccretiX/commit/5ce8b217ac0dde673eb6abf9a58fd8dc01523fc7) to [`9a94c8a`](https://github.com/TheHPXProject/AccretiX/commit/9a94c8aae9b14206fb28639589a08eba968a076a)) and [step 9](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L139) ([`bf746ef`](https://github.com/TheHPXProject/AccretiX/commit/bf746eff912ad98c613300bf5fb6bde55ee681b3), branch [`stage-3-join-leave`](https://github.com/TheHPXProject/AccretiX/tree/stage-3-join-leave), merged through [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3)) are all in AccretiX’s `main`.
