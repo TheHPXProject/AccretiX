@@ -235,5 +235,8 @@ int main()
     test_wrong_kind();
     test_destroyed();
     test_remote();
+
+    // Every hub releases its agents: no name of one is left
+    HPX_TEST_EQ(agents::count_agent_names(), std::size_t(0));
     return hpx::util::report_errors();
 }

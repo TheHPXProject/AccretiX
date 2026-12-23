@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -90,7 +91,76 @@ namespace agents::detail {
 HPX_PLAIN_ACTION(agents::detail::request_leave, agents_request_leave_action)
 HPX_PLAIN_ACTION(agents::detail::crash, agents_crash_action)
 
+// The started localities, which the hub uses from its own locality
+HPX_REGISTER_COMPONENT(
+    hpx::components::component<agents::server::started_localities>,
+    agents_started_localities)
+HPX_REGISTER_ACTION(agents::server::started_localities::alive_action,
+    agents_started_alive_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::started_action,
+    agents_started_started_action)
+HPX_REGISTER_ACTION(
+    agents::server::started_localities::gone_action, agents_started_gone_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::start_action,
+    agents_started_start_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::when_gone_action,
+    agents_started_when_gone_action)
+HPX_REGISTER_ACTION(
+    agents::server::started_localities::wait_until_unusable_action,
+    agents_started_wait_until_unusable_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::leaving_action,
+    agents_started_leaving_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::leave_action,
+    agents_started_leave_action)
+HPX_REGISTER_ACTION(
+    agents::server::started_localities::kill_action, agents_started_kill_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::finish_action,
+    agents_started_finish_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::occupy_action,
+    agents_started_occupy_action)
+HPX_REGISTER_ACTION(agents::server::started_localities::release_action,
+    agents_started_release_action)
+
 namespace agents {
+
+    // The localities that locality 0 has started, and the HPX supervision
+    // that watches them. Only server::started_localities uses this, see the
+    // client in localities.hpp for what the functions do.
+    class localities
+    {
+    public:
+        // Starts the supervision of this locality, which the localities that
+        // are started later join.
+        explicit localities(locality_options options);
+
+        // Calls finish() if that hasn't happened yet
+        ~localities();
+
+        localities(localities const&) = delete;
+        localities& operator=(localities const&) = delete;
+
+        hpx::supervision::joined_peer start(bool for_agents) const;
+        std::vector<hpx::supervision::joined_peer> alive() const;
+        std::size_t started() const;
+        std::size_t gone() const;
+
+        // An empty future for a locality that wasn't started here
+        hpx::shared_future<hpx::id_type> when_gone(
+            hpx::id_type const& locality) const;
+        bool wait_until_unusable(hpx::id_type const& locality) const;
+        std::shared_ptr<void> occupy(hpx::id_type const& locality) const;
+        bool leaving(hpx::id_type const& locality) const;
+        hpx::future<void> leave(hpx::id_type const& locality) const;
+        bool kill(hpx::id_type const& locality) const;
+
+        // Asks all localities that are still there to leave, and waits until
+        // they have ended. Does nothing the second time.
+        void finish();
+
+    private:
+        struct data;    // the state, shared with the callbacks
+        std::shared_ptr<data> data_;
+    };
 
     namespace process = hpx::components::process;
 
@@ -248,6 +318,9 @@ namespace agents {
             // the destructor): each join holds a reference to the locality's
             // entry in the hub's registry, which only a leave releases.
             hpx::supervision::joined_peer joined;
+
+            // false for the hub's own locality, which gets no agents
+            bool for_agents = true;
         };
 
         // Waits until the process of a locality has ended, and ends it if it
@@ -286,6 +359,9 @@ namespace agents {
         // the started localities
         mutable hpx::mutex mtx;
         std::vector<started_locality> started;
+
+        // whether finish() has run
+        std::atomic<bool> finished{false};
     };
 
     localities::localities(locality_options options)
@@ -302,9 +378,18 @@ namespace agents {
 
     localities::~localities()
     {
+        finish();
+    }
+
+    void localities::finish()
+    {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
         auto const d = data_;
+
+        // Only orders the calls, it publishes nothing: the mutex below does
+        if (d->finished.exchange(true, std::memory_order_relaxed))
+            return;
 
         std::vector<started_locality> started;
         {
@@ -363,7 +448,7 @@ namespace agents {
         hpx::supervision::finalize();
     }
 
-    hpx::id_type localities::start() const
+    hpx::supervision::joined_peer localities::start(bool const for_agents) const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
@@ -516,25 +601,26 @@ namespace agents {
             d->started.push_back(started_locality{.id = id,
                 .child = std::move(child),
                 .on_gone = gone,
-                .joined = joined});
+                .joined = joined,
+                .for_agents = for_agents});
         }
-        return id;
+        return joined;
     }
 
-    std::vector<hpx::id_type> localities::alive() const
+    std::vector<hpx::supervision::joined_peer> localities::alive() const
     {
         // A copy of the shared state: it stays valid while this function
         // runs, even if this object is destroyed in the meantime.
         auto const d = data_;
 
         std::lock_guard<hpx::mutex> l(d->mtx);
-        std::vector<hpx::id_type> result;
+        std::vector<hpx::supervision::joined_peer> result;
         for (started_locality const& s : d->started)
         {
-            if (!s.gone.is_ready() && !s.occupied->leaving &&
+            if (s.for_agents && !s.gone.is_ready() && !s.occupied->leaving &&
                 !s.on_gone->is_suspected())
             {
-                result.push_back(s.id);
+                result.push_back(s.joined);
             }
         }
         return result;
@@ -778,5 +864,287 @@ namespace agents {
 
         hpx::error_code ec(hpx::throwmode::lightweight);
         return hpx::disconnect(ec);
+    }
+
+    // The tokens of occupy() that the hub holds, by their numbers
+    struct server::started_localities::tokens
+    {
+        struct held
+        {
+            std::shared_ptr<void> token;    // from localities::occupy
+            hpx::id_type holder;            // the locality of the hub
+        };
+
+        hpx::mutex mtx;
+        std::uint64_t last = 0;
+        std::map<std::uint64_t, held> by_number;
+
+        // the holders whose end is watched already, each one only once
+        std::vector<hpx::id_type> watched;
+
+        // Takes the tokens of a holder that is gone out of the map. The caller
+        // destroys them, after the lock is released: their deleters lock the
+        // mutex of the localities.
+        std::vector<std::shared_ptr<void>> take_all_of(
+            hpx::id_type const& holder)
+        {
+            std::vector<std::shared_ptr<void>> result;
+            std::lock_guard<hpx::mutex> l(mtx);
+            for (auto it = by_number.begin(); it != by_number.end();)
+            {
+                if (it->second.holder == holder)
+                {
+                    result.push_back(std::move(it->second.token));
+                    it = by_number.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+            return result;
+        }
+    };
+
+    server::started_localities::started_localities() = default;
+
+    server::started_localities::started_localities(locality_options options)
+      : started_(std::make_shared<localities>(std::move(options)))
+      , tokens_(std::make_shared<tokens>())
+    {
+    }
+
+    // The tokens that are still held are released with tokens_, unless a
+    // callback still refers to them. The localities end with started_, which
+    // calls finish() if that hasn't happened yet.
+    server::started_localities::~started_localities() = default;
+
+    std::vector<hpx::supervision::joined_peer>
+    server::started_localities::alive() const
+    {
+        return started_->alive();
+    }
+
+    std::size_t server::started_localities::started() const
+    {
+        return started_->started();
+    }
+
+    std::size_t server::started_localities::gone() const
+    {
+        return started_->gone();
+    }
+
+    void server::started_localities::finish()
+    {
+        started_->finish();
+    }
+
+    hpx::supervision::joined_peer server::started_localities::start(
+        bool const for_agents) const
+    {
+        return started_->start(for_agents);
+    }
+
+    hpx::future<hpx::id_type> server::started_localities::when_gone(
+        hpx::id_type const& locality) const
+    {
+        hpx::shared_future<hpx::id_type> gone = started_->when_gone(locality);
+
+        // An empty future can't be sent back, it means "never" here
+        if (!gone.valid())
+        {
+            HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                "agents::started_localities::when_gone",
+                "the locality wasn't started here");
+        }
+        return gone.then(hpx::launch::sync,
+            [](hpx::shared_future<hpx::id_type> const& f) { return f.get(); });
+    }
+
+    bool server::started_localities::wait_until_unusable(
+        hpx::id_type const& locality) const
+    {
+        return started_->wait_until_unusable(locality);
+    }
+
+    bool server::started_localities::leaving(hpx::id_type const& locality) const
+    {
+        return started_->leaving(locality);
+    }
+
+    hpx::future<void> server::started_localities::leave(
+        hpx::id_type const& locality) const
+    {
+        return started_->leave(locality);
+    }
+
+    bool server::started_localities::kill(hpx::id_type const& locality) const
+    {
+        return started_->kill(locality);
+    }
+
+    std::uint64_t server::started_localities::occupy(
+        hpx::id_type const& locality, hpx::id_type const& holder)
+    {
+        // A token for a locality that wasn't started here has no control
+        // block. A real one points to nothing as well, so the pointer itself
+        // tells nothing.
+        std::shared_ptr<void> token = started_->occupy(locality);
+        if (token.use_count() == 0)
+            return 0;
+
+        std::uint64_t number = 0;
+        bool watch = false;
+        {
+            std::lock_guard<hpx::mutex> l(tokens_->mtx);
+            number = ++tokens_->last;
+            tokens_->by_number.emplace(
+                number, tokens::held{std::move(token), holder});
+            if (std::ranges::find(tokens_->watched, holder) ==
+                tokens_->watched.end())
+            {
+                tokens_->watched.push_back(holder);
+                watch = true;
+            }
+        }
+
+        // The first token of a holder: release all of its tokens once it is
+        // gone. That works only for a holder that was started here, others
+        // (like locality 0) can't be watched, and aren't expected to fail.
+        if (watch)
+        {
+            hpx::shared_future<hpx::id_type> gone = started_->when_gone(holder);
+            if (gone.valid())
+            {
+                std::weak_ptr<tokens> const weak = tokens_;
+                gone.then(hpx::launch::sync,
+                    [weak, holder](hpx::shared_future<hpx::id_type> const&) {
+                        if (auto const t = weak.lock())
+                            t->take_all_of(holder);    // destroyed here
+                    });
+            }
+        }
+        return number;
+    }
+
+    void server::started_localities::release(std::uint64_t const token)
+    {
+        std::shared_ptr<void> released;    // destroyed after the lock
+        std::lock_guard<hpx::mutex> l(tokens_->mtx);
+        auto const it = tokens_->by_number.find(token);
+        if (it != tokens_->by_number.end())
+        {
+            released = std::move(it->second.token);
+            tokens_->by_number.erase(it);
+        }
+    }
+
+    // The client sends each call to locality 0 and waits for the answer
+    std::vector<hpx::supervision::joined_peer> started_localities::alive() const
+    {
+        return hpx::async<server::started_localities::alive_action>(
+            this->get_id())
+            .get();
+    }
+
+    std::size_t started_localities::started() const
+    {
+        return hpx::async<server::started_localities::started_action>(
+            this->get_id())
+            .get();
+    }
+
+    std::size_t started_localities::gone() const
+    {
+        return hpx::async<server::started_localities::gone_action>(
+            this->get_id())
+            .get();
+    }
+
+    hpx::future<void> started_localities::finish() const
+    {
+        return hpx::async<server::started_localities::finish_action>(
+            this->get_id());
+    }
+
+    hpx::supervision::joined_peer started_localities::start(
+        bool const for_agents) const
+    {
+        return hpx::async<server::started_localities::start_action>(
+            this->get_id(), for_agents)
+            .get();
+    }
+
+    hpx::shared_future<hpx::id_type> started_localities::when_gone(
+        hpx::id_type const& locality) const
+    {
+        // the action returns a future: this unwraps it
+        hpx::future<hpx::id_type> gone =
+            hpx::async<server::started_localities::when_gone_action>(
+                this->get_id(), locality);
+        return gone.share();
+    }
+
+    bool started_localities::wait_until_unusable(
+        hpx::id_type const& locality) const
+    {
+        return hpx::async<
+            server::started_localities::wait_until_unusable_action>(
+            this->get_id(), locality)
+            .get();
+    }
+
+    std::shared_ptr<void> started_localities::occupy(
+        hpx::id_type const& locality) const
+    {
+        std::uint64_t const number =
+            hpx::async<server::started_localities::occupy_action>(
+                this->get_id(), locality, hpx::find_here())
+                .get();
+        if (number == 0)
+            return nullptr;    // not one of those started on locality 0
+
+        // Points to nothing, as the tokens of localities::occupy. Its deleter
+        // doesn't wait for the answer, and mustn't throw, for instance if
+        // locality 0 can't be reached any more.
+        return std::shared_ptr<void>(
+            static_cast<void*>(nullptr), [id = this->get_id(), number](void*) {
+                try
+                {
+                    hpx::post<server::started_localities::release_action>(
+                        id, number);
+                }
+                catch (...)
+                {
+                }
+            });
+    }
+
+    bool started_localities::leaving(hpx::id_type const& locality) const
+    {
+        return hpx::async<server::started_localities::leaving_action>(
+            this->get_id(), locality)
+            .get();
+    }
+
+    hpx::future<void> started_localities::leave(
+        hpx::id_type const& locality) const
+    {
+        return hpx::async<server::started_localities::leave_action>(
+            this->get_id(), locality);
+    }
+
+    bool started_localities::kill(hpx::id_type const& locality) const
+    {
+        return hpx::async<server::started_localities::kill_action>(
+            this->get_id(), locality)
+            .get();
+    }
+
+    started_localities create_started_localities(locality_options options)
+    {
+        // local_new: the options don't have to be serialized
+        return hpx::local_new<server::started_localities>(std::move(options));
     }
 }    // namespace agents

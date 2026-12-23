@@ -162,6 +162,14 @@ function(add_demo_tests)
     --park-every=3
     --lose-every=5
   )
+
+  # The model and the hub on a locality of their own, which is killed in the
+  # second test: a new one answers the questions that have no answer yet
+  add_demo_test(hub_locality 1 ${started_localities} --hub-locality)
+  add_demo_test(
+    hub_locality_killed 1 ${started_localities} --hub-locality
+    --kill-hub-after=10
+  )
 endfunction()
 
 add_demo_tests()
