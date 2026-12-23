@@ -210,9 +210,11 @@ namespace agents {
         // already.
         bool kill(hpx::id_type const& locality) const;
 
-        // Asks all localities that are still there to leave, and becomes ready
-        // once they have ended. Locality 0 can end only after that. Call it
-        // when the hub has finished.
+        // Prepares the end of the application, when the hub has finished:
+        // waits for the localities that leave, ends those that supervision
+        // took for lost, and removes those that were killed. Becomes ready
+        // once only localities that are there are left. hpx::finalize on
+        // locality 0 then ends them together with this one.
         hpx::future<void> finish() const;
     };
 
@@ -220,9 +222,10 @@ namespace agents {
     // locality. Call it on locality 0.
     started_localities create_started_localities(locality_options options);
 
-    // Runs on a locality that the hub has started, as its hpx_main: joins the
-    // supervision, and waits until the hub asks it to leave. Returns the exit
-    // code of hpx_main.
+    // Runs on a locality that the hub has started, as its hpx_main: starts
+    // the supervision, which the hub joins, and returns at once with the exit
+    // code of hpx_main. The locality runs on until the hub asks it to leave,
+    // hpx::finalize on locality 0 ends it, or the hub is lost.
     //
     // \param detect  as in locality_options: the localities watch each other,
     //                 so all of them need the same value
