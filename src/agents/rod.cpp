@@ -8,6 +8,7 @@
 // kernels that run on the CPUs or on a Tensix core, are in simulation.hpp.
 
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 
 #include "tools/simulation.hpp"
 

@@ -9,13 +9,15 @@
 // agent.hpp), and each has one of these definitions. So a new kind of agent is
 // a new definition, and needs no new component.
 //
-// Definitions are compiled into the program, so they are the same on all
-// localities. Only their names and versions are sent or saved, never the
+// Definitions are compiled into the plugin libraries of the kinds (see
+// agent_factory.hpp), which all localities load, so they are the same on all
+// of them. Only their names and versions are sent or saved, never the
 // functions.
 
 #pragma once
 
 #include "agents/conversation.hpp"
+#include "agents/export_definitions.hpp"
 #include "agents/services.hpp"
 
 #include <cstdint>
@@ -33,7 +35,7 @@ namespace agents {
         char const* description;
 
         // whether it takes a text, otherwise it takes a number
-        bool is_text() const;
+        ACCRETIX_EXPORT bool is_text() const;
     };
 
     // A tool: what the model reads about it, and the function that runs it.
@@ -91,37 +93,27 @@ namespace agents {
         bool coordinates = false;
 
         // The name and the version, for the conversations of new agents
-        agent_kind kind() const;
+        ACCRETIX_EXPORT agent_kind kind() const;
 
         // The tool with this name, or nullptr
-        tool const* find_tool(std::string_view name) const;
+        ACCRETIX_EXPORT tool const* find_tool(std::string_view name) const;
     };
 
     // The tool that ends an agent. All agents need it, as conversation::is_done
     // looks for it.
-    tool answer_tool();
-
-    // The agent for the heated rod, see rod.cpp
-    definition const& rod_definition();
-
-    // The agent for the heated plate, see plate.cpp
-    definition const& plate_definition();
-
-    // The agent for questions that need several of the others, which it asks, see
-    // coordinator.cpp
-    definition const& coordinator_definition();
+    ACCRETIX_EXPORT tool answer_tool();
 
     // All kinds of agents that answer questions, and the one with this name, or
     // nullptr
-    std::vector<definition const*> const& all_definitions();
-    definition const* find_definition(std::string_view name);
+    ACCRETIX_EXPORT std::vector<definition const*> const& all_definitions();
+    ACCRETIX_EXPORT definition const* find_definition(std::string_view name);
 
     // The definition of an agent, or that of the routing (router.hpp). Throws
     // std::runtime_error if this program has none with this name, or has it in
     // another version. The hub doesn't catch that (it isn't an hpx::exception),
     // as a new agent on another locality wouldn't help: it ends the program with
     // this message.
-    definition const& get_definition(agent_kind const& kind);
+    ACCRETIX_EXPORT definition const& get_definition(agent_kind const& kind);
 
     // Runs the tool that the model has asked for, and returns the step with its
     // result.
@@ -132,6 +124,6 @@ namespace agents {
     // \param d          the definition of the agent, which has the tool
     // \param c          the conversation so far
     // \param available  what the tool can use
-    step run_tool(definition const& d, conversation const& c, tool_call call,
-        services& available);
+    ACCRETIX_EXPORT step run_tool(definition const& d, conversation const& c,
+        tool_call call, services& available);
 }    // namespace agents

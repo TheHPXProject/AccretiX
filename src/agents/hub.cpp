@@ -10,6 +10,7 @@
 #include "agents/hub.hpp"
 
 #include "agents/agent.hpp"
+#include "agents/agent_factory.hpp"
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
 #include "agents/router.hpp"
@@ -154,9 +155,10 @@ namespace agents {
             hub_options const& options)
         {
             hpx::supervision::joined_peer const place = next_place(options);
-            agent const a = hpx::new_<agent>(
+            // by the factory of its kind, which knows its type
+            agent const a(get_agent_factory(c.kind).create(
                 hpx::named_target(place.target, hpx::find_root_locality()), c,
-                m.get_id(), hub);
+                m.get_id(), hub));
 
             hpx::error_code ec(hpx::throwmode::lightweight);
             hpx::agas::unregister_name(hpx::launch::sync, name, ec);
@@ -421,6 +423,11 @@ namespace agents {
                 }
                 catch (hpx::exception const& e)
                 {
+                    // A question of the agent that the hub has refused, which
+                    // its tool hasn't reported: it would be refused again.
+                    if (is_refused_question(e))
+                        throw;
+
                     // The agent can't be reached any more. A new one continues
                     // after the last step that the hub knows of. At most one
                     // step is done twice, which does no harm: all tools give
@@ -500,6 +507,11 @@ namespace agents {
 
     server::hub::hub() = default;
 
+    bool is_refused_question(hpx::exception const& e)
+    {
+        return e.get_error() == hpx::error::version_unknown;
+    }
+
     server::hub::hub(agents::model const& m, hub_options const& options)
       : state_(std::make_shared<state>(m, options))
     {
@@ -520,7 +532,8 @@ namespace agents {
             }
             catch (std::runtime_error const& e)
             {
-                HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                // an error code that only this uses, see is_refused_question
+                HPX_THROW_EXCEPTION(hpx::error::version_unknown,
                     "agents::server::hub::ask", e.what());
             }
         }

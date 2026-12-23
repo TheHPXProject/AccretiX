@@ -15,6 +15,7 @@
 #include <hpx/modules/testing.hpp>
 
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 #include "model/plate_script.hpp"
 #include "tensix/setup.hpp"
 #include "tools/tools.hpp"

@@ -98,6 +98,8 @@ ninja -C build
 ctest --test-dir build --output-on-failure
 ```
 
+The kinds of agents are plugins of HPX, loaded when the program starts: the rod, the plate and their coordinator are in the plugin library `accretix_heat`. The build puts the program into `build/bin`, the libraries into `build/lib` and the plugins into `build/lib/hpx`, where HPX looks for plugins next to the program (`../lib/hpx` from its directory). A copy of the program has to keep this layout: `bin/accretix`, `lib/libaccretix_*.so` and `lib/hpx/libhpx_accretix_*.so`.
+
 ### With a language model
 
 The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `b0a8e947af`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
@@ -108,7 +110,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmak
     -DACCRETIX_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
 ninja -C build
 curl -LO https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
-hpxrun.py build/src/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 36
+hpxrun.py build/bin/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 36
 ```
 
 Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
@@ -152,7 +154,7 @@ The CI (`.github/workflows/build.yml`) builds the demonstrator without and with 
 Start it with HPX's `hpxrun.py`, for instance on four localities:
 
 ```bash
-hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
+hpxrun.py build/bin/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 ```
 
 | option | default | meaning |
@@ -174,7 +176,7 @@ hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 With `--start-localities`, the program starts localities itself, after HPX has started, and places agents only on those. They connect to the running program (`--hpx:connect`), and HPX's supervision watches them. Agents on a locality that is gone, or killed with `--kill-every`, go on elsewhere from their last step:
 
 ```bash
-hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
+hpxrun.py build/bin/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
     --start-localities=3 --kill-every=10 --detect-ms=2000
 ```
 
@@ -193,7 +195,7 @@ hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localit
 
 Every agent is created on the host, which manages its name, and migrates to its locality, also to and from started localities. If the destination of a migration is lost, the agent stays where it was; if the locality an agent lives on is lost, the hub's call fails, and a new agent continues from the agent's last step. A locality that supervision suspects of being lost takes no new agents. A locality that leaves takes no new agents. Its agents are parked in a component storage on the host after their current step, and come back on another locality; once none is left, the locality is asked to leave. A started locality ends by itself, with exit code 69, once its supervision finds the program on the host gone, and if it hasn't managed to leave after 5 s: now and then, HPX's `disconnect` doesn't return. HPX's option `hpx.enable_fault_tolerance` must stay off: with it, messages to a locality that can't be reached stay queued for good, and supervision doesn't notice that it is gone.
 
-On the card, the program runs on the host, and starts the localities on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) has what the card needs for this: Linux on its four nodes, the host in their network, and HPX built for the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them. The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
+On the card, the program runs on the host, and starts the localities on the nodes. [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup) has what the card needs for this: Linux on its four nodes, the host in their network, and HPX built for the nodes. This needs two builds of the same sources against the same version of HPX, one for the host and one for the nodes, and the program for the nodes copied to them, with its libraries and plugins in the same layout as in the build (`bin`, `lib` and `lib/hpx` of the node build, see [Building](#building)). The nodes are reached with ssh through ports of the host, so ssh needs a configuration that names them, for instance for each node:
 
 ```
 Host tt-bh0
@@ -206,7 +208,7 @@ Host tt-bh0
 The localities on the nodes connect to the host through the network of the card, so the program listens there:
 
 ```bash
-hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
+hpxrun.py build-host/bin/accretix -l 1 -t 4 -p tcp -- \
     --hpx:hpx=tt-host:7910 --hpx:agas=tt-host:7910 \
     --hpx:expect-connecting-localities --start-localities=3 --detect-ms=2000 \
     --hosts=tt-bh0,tt-bh1,tt-bh2,tt-bh3 --ssh-options="-F card.conf" \
@@ -228,9 +230,9 @@ Built with `ACCRETIX_WITH_TENSIX`, every locality sets up a pool of Tensix cores
 In the simulator, on any x86_64 machine:
 
 ```bash
-hpxrun.py build/src/accretix -l 4 -t 4 -p tcp -- \
+hpxrun.py build/bin/accretix -l 4 -t 4 -p tcp -- \
     --tensix=ttsim=<directory of ttsim>/libttsim_bh.so --move-every=3 --park-every=2
-hpxrun.py build/src/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
+hpxrun.py build/bin/accretix -l 1 -t 4 -p tcp -- --hpx:expect-connecting-localities \
     --start-localities=3 --kill-every=10 --detect-ms=2000 \
     --tensix=ttsim=<directory of ttsim>/libttsim_bh.so
 ```
@@ -240,7 +242,7 @@ The localities that the program starts get the same Tensix options. ttsim is muc
 On the card, the program runs on the host and starts the localities on the nodes, as above, with the node build. The host passes its `--tensix` to them, so it has to be given as `--tensix=card` (the pool of the host can't reach a card, so the calls of agents on the host run on its CPUs):
 
 ```bash
-hpxrun.py build-host/src/accretix -l 1 -t 4 -p tcp -- \
+hpxrun.py build-host/bin/accretix -l 1 -t 4 -p tcp -- \
     --hpx:hpx=tt-host:7910 --hpx:agas=tt-host:7910 \
     --hpx:expect-connecting-localities --start-localities=1 --detect-ms=2000 \
     --hosts=tt-bh0 --ssh-options="-F card.conf" \
@@ -287,7 +289,7 @@ What is needed besides this repository, with the versions this branch is built a
 
 | what | version | for |
 |---|---|---|
-| HPX | master at [`c2b7be7586`](https://github.com/TheHPXProject/hpx/commit/c2b7be7586) or later | everything |
+| HPX | master at [`621de02be4`](https://github.com/TheHPXProject/hpx/commit/621de02be4) or later ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), `hpx::get_plugin_factory`) | everything |
 | HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |

@@ -12,12 +12,15 @@
 #include <hpx/hpx_main.hpp>
 #include <hpx/modules/testing.hpp>
 
+#include "agents/agent_factory.hpp"
 #include "agents/conversation.hpp"
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
 #include "agents/router.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -47,6 +50,41 @@ namespace {
                 HPX_TEST(t.run != nullptr);
             }
         }
+    }
+
+    // The kinds of the plugin library accretix_heat are all found, in the
+    // order of their plugin names, each with its factory. Without this, the
+    // tests that go through all_definitions() would pass with no kinds at all.
+    void test_plugins()
+    {
+        auto const& all = agents::all_definitions();
+        std::vector<std::string> names;
+        std::transform(all.begin(), all.end(), std::back_inserter(names),
+            [](agents::definition const* d) { return std::string(d->name); });
+        HPX_TEST(
+            names == std::vector<std::string>({"coordinator", "plate", "rod"}));
+
+        // the definitions the plugins give are those of the library itself,
+        // which this test links
+        for (agents::definition const* d : {&agents::coordinator_definition(),
+                 &agents::plate_definition(), &agents::rod_definition()})
+        {
+            HPX_TEST(agents::find_definition(d->name) == d);
+            HPX_TEST(
+                &agents::get_agent_factory(d->kind()).get_definition() == d);
+        }
+
+        // the router has a definition, but no agents are created for it
+        bool refused = false;
+        try
+        {
+            agents::get_agent_factory(agents::router_definition().kind());
+        }
+        catch (std::runtime_error const&)
+        {
+            refused = true;
+        }
+        HPX_TEST(refused);
     }
 
     // true if this program refuses to continue an agent of this kind
@@ -218,6 +256,7 @@ namespace {
 
 int main()
 {
+    test_plugins();
     test_definitions();
     test_versions();
     test_serialization();

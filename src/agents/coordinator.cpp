@@ -7,7 +7,11 @@
 // The agent for questions that need several others. It divides the question,
 // asks an agent of the right kind for each part, and makes one answer of theirs.
 
+#include <hpx/hpx.hpp>
+
 #include "agents/definition.hpp"
+#include "agents/heat_agents.hpp"
+#include "agents/hub.hpp"
 #include "agents/services.hpp"
 
 #include <optional>
@@ -25,8 +29,22 @@ namespace agents {
             }
 
             // This thread is suspended until the other agent is done.
-            std::optional<double> const answer =
-                available.ask(s.call.texts[0], other.kind()).get();
+            std::optional<double> answer;
+            try
+            {
+                answer = available.ask(s.call.texts[0], other.kind()).get();
+            }
+            catch (hpx::exception const& e)
+            {
+                // The hub refuses the question if it has no agents of the
+                // other kind, which is a plugin and may be disabled. That is
+                // the model's to know. Any other error is a failure, after
+                // which the hub does this step again.
+                if (!is_refused_question(e))
+                    throw;
+                s.error = hpx::get_error_what(e);
+                return;
+            }
             if (answer)
                 s.result = *answer;
             else

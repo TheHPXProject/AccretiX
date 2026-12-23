@@ -122,7 +122,7 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 
 - **The hub as an agent** ([step 21a4](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/21-tensix-cores-in-accretix/README.md?plain=1#L251)): the hub derives from [`agent_base`](https://github.com/TheHPXProject/AccretiX/blob/6c89d27c0c1a94778d463fafc44aba87b5b7ba5d/src/agents/agent_base.hpp#L110) and can migrate.
 - **What an agent is made of** (agreed 2026-12-21, not built): an [`agent_base`](https://github.com/TheHPXProject/AccretiX/blob/6c89d27c0c1a94778d463fafc44aba87b5b7ba5d/src/agents/agent_base.hpp#L110) component with `save` and `stop`; one agent class whose kinds differ only by their definitions; services as classes of their own (the model, the KV backup, the conversation store, the owner of the card).
-- **Agents as plugins** (decided 2026-12-22): kinds of agents in plugin libraries, through `hpx::get_plugin_factory` ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), open). A first version exists only on the card machine (section 9); it has to be recovered or redone.
+- **Agents as plugins** (decided 2026-12-22): kinds of agents in plugin libraries, through `hpx::get_plugin_factory` ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), merged 2026-12-23). In review in [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12): the rod, the plate and the coordinator are the plugin library `accretix_heat`, loaded from `lib/hpx` next to the program. A kind with a component of its own (`ACCRETIX_REGISTER_AGENT_COMPONENT`) is not tried yet.
 - A generic coordinator (today it knows rod and plate by name), and a router that chooses between implementations of the same problem.
 - The hub’s role name `/0/accretix/hub`.
 - Stable handles for rebuilt agents (proposed: AGAS names `/0/agents/<n>`).
@@ -313,12 +313,11 @@ Single-card assumptions to remove: [`card_node()`](https://github.com/TheHPXProj
 
 ## 6. Open HPX pull requests that AccretiX needs or uses
 
-Four are on the 2.1.0 milestone; the rest wait for 2.2.0.
+Three are on the 2.1.0 milestone; the rest wait for 2.2.0.
 
 | PR | what | milestone |
 | --- | --- | --- |
 | [#8887](https://github.com/TheHPXProject/hpx/pull/8887) | explicit locality names (`hpx.locality_name`), checkpoints that refer to localities by name | 2.1.0 |
-| [#8896](https://github.com/TheHPXProject/hpx/pull/8896) | `hpx::get_plugin_factory` for plugins of an application’s own kinds (agents as plugins) | 2.1.0 |
 | [#8901](https://github.com/TheHPXProject/hpx/pull/8901) | report a message lost to a killed locality to its write handlers (draft) | 2.1.0 |
 | [#8902](https://github.com/TheHPXProject/hpx/pull/8902) | re-create stored components without knowing their type | 2.1.0 |
 | [#8869](https://github.com/TheHPXProject/hpx/pull/8869) | component storage: ask the storage if its answer was lost | 2.2.0 |
@@ -361,7 +360,7 @@ Good first contributions, roughly by size:
 
 The card machine is back (2026-12-23). What was only on it:
 
-- The AccretiX branch `agent-plugins` (the plugin library `accretix_heat`): rebased onto `main` and opened as draft PR [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12); it needs [hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896).
+- The AccretiX branch `agent-plugins` (the plugin library `accretix_heat`): rebased onto `main` and in review as [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12), on [hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896) (merged 2026-12-23).
 - The results of the card runs started on 2026-12-22: lost, or rather never made. The machine went down during the check before the first round (5.10), so the runs themselves (the parcelport through the uncached aliases, completion reports, timing, the tuner) never ran and have to be redone. The check left no logs.
 - Local builds, run directories, and local branches that were backups, integration-only merges or prototypes: kept in a backup off the machine, not on GitHub; nothing in them is needed to continue. A WIP prototype of the replay in hpx-blackhole-modules (before the split of the module) is among them.
 - Not lost: the hub’s rework for stage 3, listed in the study’s [HANDOVER.md](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/main/HANDOVER.md#the-hub-of-the-demonstrator-on-these-changes) (section “The hub of the demonstrator on these changes”), not in chapter 17. [Steps 1](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L131) to [6](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L136) ([`5ce8b21`](https://github.com/TheHPXProject/AccretiX/commit/5ce8b217ac0dde673eb6abf9a58fd8dc01523fc7) to [`9a94c8a`](https://github.com/TheHPXProject/AccretiX/commit/9a94c8aae9b14206fb28639589a08eba968a076a)) and [step 9](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L139) ([`bf746ef`](https://github.com/TheHPXProject/AccretiX/commit/bf746eff912ad98c613300bf5fb6bde55ee681b3), branch [`stage-3-join-leave`](https://github.com/TheHPXProject/AccretiX/tree/stage-3-join-leave), merged through [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3)) are all in AccretiX’s `main`.

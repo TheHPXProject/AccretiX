@@ -12,6 +12,7 @@
 #pragma once
 
 #include "agents/conversation.hpp"
+#include "agents/export_definitions.hpp"
 #include "tools/simulation.hpp"
 
 #include <memory>
@@ -30,7 +31,7 @@ namespace agents {
     // that failed is given up, and the next call takes another one.
     //
     // Without Tensix cores, the kernels run here.
-    class kernel_runner
+    class ACCRETIX_EXPORT kernel_runner
     {
     public:
         kernel_runner();

@@ -50,22 +50,26 @@ function(add_demo_test name localities)
   )
 endfunction()
 
-# The definitions of the agents, and their versions. Always with the kernels on
-# the CPUs: tests/tensix has the tests of the Tensix cores.
-add_executable(definition_test definition_test.cpp ${accretix_definitions})
+# The tests below link the library of the agents, and the plugin library of the
+# kinds where they call its functions directly. They are in bin, like the
+# program, so the runtime finds the plugins in lib/hpx as it does for the
+# program.
 
-target_include_directories(definition_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+# The definitions of the agents, and their versions. With the kernels on the
+# CPUs: tests/tensix has the tests of the Tensix cores.
+add_executable(definition_test definition_test.cpp)
 
-target_link_libraries(definition_test PRIVATE HPX::hpx HPX::wrap_main)
+target_link_libraries(
+  definition_test PRIVATE accretix_agents accretix_heat HPX::wrap_main
+)
 
 target_compile_options(definition_test PRIVATE -Wall -Wextra)
 
 add_test(NAME definitions COMMAND definition_test --hpx:threads=1)
 
 # The agent that asks others, without a hub
-add_executable(coordinator_test coordinator_test.cpp ${accretix_agent})
-target_include_directories(coordinator_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(coordinator_test PRIVATE ${accretix_agent_libraries})
+add_executable(coordinator_test coordinator_test.cpp)
+target_link_libraries(coordinator_test PRIVATE accretix_agents accretix_heat)
 target_compile_options(coordinator_test PRIVATE -Wall -Wextra)
 add_test(NAME coordinator
          COMMAND coordinator_test --hpx:threads=2
@@ -73,12 +77,10 @@ add_test(NAME coordinator
 )
 
 # What all agents have in common, with an agent and the scripted model
-add_executable(agent_base_test agent_base_test.cpp ${accretix_agent})
-
-target_include_directories(agent_base_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+add_executable(agent_base_test agent_base_test.cpp)
 
 target_link_libraries(
-  agent_base_test PRIVATE ${accretix_agent_libraries} HPX::wrap_main
+  agent_base_test PRIVATE accretix_agents accretix_heat HPX::wrap_main
 )
 
 target_compile_options(agent_base_test PRIVATE -Wall -Wextra)
@@ -94,12 +96,10 @@ add_test(
 set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # The hub, with questions of several clients at the same time
-add_executable(hub_test hub_test.cpp ${accretix_agent})
-
-target_include_directories(hub_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+add_executable(hub_test hub_test.cpp)
 
 target_link_libraries(
-  hub_test PRIVATE ${accretix_agent_libraries} HPX::wrap_main
+  hub_test PRIVATE accretix_agents accretix_heat HPX::wrap_main
 )
 
 target_compile_options(hub_test PRIVATE -Wall -Wextra)
