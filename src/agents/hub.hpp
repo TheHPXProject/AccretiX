@@ -17,6 +17,7 @@
 #include <hpx/serialization/chrono.hpp>
 
 #include "agents/conversation.hpp"
+#include "agents/export_definitions.hpp"
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
@@ -178,6 +179,14 @@ namespace agents {
             return hpx::async<server::hub::finish_action>(this->get_id());
         }
     };
+
+    // Whether the hub has refused a question (hub::ask) because it has no
+    // agents of its kind, or has them in another version. That error belongs
+    // to the question, not to an agent: a coordinator reports it as the result
+    // of its tool, and the hub doesn't do the step again. The refusal has an
+    // error code of its own, hpx::error::version_unknown, which HPX itself
+    // doesn't throw, and which survives the way to another locality.
+    ACCRETIX_EXPORT bool is_refused_question(hpx::exception const& e);
 
     // Creates a hub on the given locality, with its id managed on locality 0.
     // The started localities of the options have to exist until the hub has

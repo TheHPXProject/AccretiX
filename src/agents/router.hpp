@@ -26,6 +26,11 @@ namespace agents {
     // them, as it answers no questions.
     definition const& router_definition();
 
+    // The name of the routing's definition, which no kind of agents may have.
+    // Without router_definition(), whose tools come from all_definitions():
+    // the discovery of the kinds checks it while it fills those.
+    inline constexpr char const router_name[] = "router";
+
     // Asks the model until it makes a valid decision, but only a few times. It
     // sees the errors of the calls before.
     //

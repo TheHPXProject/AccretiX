@@ -53,7 +53,7 @@ namespace agents {
 
     definition const& router_definition()
     {
-        static definition const router = {"router", 1,
+        static definition const router = {router_name, 1,
             "Decides which agent a question is for.",
 
             "Each question is answered by one of several agents. Don't answer "

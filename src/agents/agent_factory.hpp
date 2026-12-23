@@ -34,6 +34,7 @@
 #include "agents/export_definitions.hpp"
 
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace agents {
@@ -80,11 +81,22 @@ namespace agents {
     // The factory of a kind, given by the function that returns its
     // definition. Agent is the component it creates: by default the agent that
     // asks the model (agent.hpp), which all kinds with a definition share. A
-    // kind with a component of its own (derived from server::agent_base, and
-    // constructible from the same arguments) passes it instead.
+    // kind with a component of its own passes it instead. The hub drives every
+    // agent with the actions of server::agent (its steps, moves and parking),
+    // so such a component derives from server::agent, not only from
+    // server::agent_base, is registered as derived from it, and is
+    // constructible from the same arguments.
+    //
+    // The tools of a kind, as all tools, must give the same result and have
+    // no other effect when a step is done again: the hub does the last step
+    // of an agent once more if its locality is lost before the hub has its
+    // result (see hub.cpp).
     template <definition const& (*Definition)(), typename Agent = server::agent>
     struct agent_factory : agent_factory_base
     {
+        static_assert(std::is_base_of_v<server::agent, Agent>,
+            "the hub drives every agent with the actions of server::agent");
+
         // the arguments the runtime creates every plugin factory with: the
         // global configuration, the section of this plugin, and whether the
         // section enables it (the runtime doesn't hand out disabled ones)

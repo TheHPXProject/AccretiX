@@ -112,6 +112,14 @@ namespace agents {
                         "', which needs the plugin name '" +
                         std::string(prefix) + d.name + "'");
                 }
+                // The router's name is taken: the hub and the model would
+                // take such an agent's conversation for the router's.
+                if (std::string_view(d.name) == router_name)
+                {
+                    throw std::runtime_error("the plugin '" + name +
+                        "' has the agent '" + d.name +
+                        "', a name the routing has (router.hpp)");
+                }
                 kinds.definitions.push_back(&d);
                 kinds.factories.emplace(d.name, std::move(factory));
             }
