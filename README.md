@@ -110,12 +110,14 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<...>/lib/cmak
     -DACCRETIX_WITH_LLAMA=ON -DLLAMA_CPP_DIR=$PWD/llama.cpp
 ninja -C build
 curl -LO https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
-hpxrun.py build/bin/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 8 --agents 16 --model-threads 36
+hpxrun.py build/bin/accretix -l 1 -t 40 -- --model-file Qwen3-4B-Q8_0.gguf --places 16 --agents 16 --model-threads 36
 ```
 
 Instead of the sources, an installed llama.cpp with the engine can be used: without `LLAMA_CPP_DIR`, the build finds it with `find_package(llama-hpx-engine)`, for instance with `-DCMAKE_PREFIX_PATH=<llama.cpp install>`. llama.cpp installs the engine when it's built with `-DLLAMA_BUILD_HPX_CONTINUOUS_BATCH_GATE=ON -DLLAMA_TOOLS_INSTALL=ON`.
 
 One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads are HPX threads, so HPX needs as many worker threads as the model has compute threads (`-t` of hpxrun.py at least `--model-threads`), and a few more for the agents. The build sets `GGML_HPX=ON` and `GGML_OPENMP=OFF` for llama.cpp; an installed llama.cpp should be built the same way.
+
+The engine keeps the cache of each agent's conversation between its steps (`--model-sessions`, on by default), so that a step prefills only what is new. A kept cache holds one of the engine's places until it is taken for another request, so the sessions pay off when there are as many places as agents: with 16 places for 16 agents, `questions/heat.txt` takes 239 s instead of 503 s, and `questions/mixed.txt` 442 s instead of 593 s; with 8 places, the agents' caches take each other's places, and it takes 480 s instead of 494 s ([measurements](https://github.com/TheHPXProject/AccretiX-study/tree/main/06-language-model#sessions-of-the-engine-in-accretix-2026-12-23)). `--model-prefix-stats=<file>` writes a line for each request with what it shares with the request before it and how the engine admitted it.
 
 ### With Tensix cores
 
@@ -167,6 +169,8 @@ hpxrun.py build/bin/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--model-file` | | a language model (GGUF) instead of the scripted one, needs `ACCRETIX_WITH_LLAMA` |
 | `--model-threads` | 8 | llama.cpp's compute threads, which are HPX threads |
 | `--model-grammar` | 0 | let the replies follow the grammar of the chat template, which allows only valid calls; the models then can't write arithmetic into an argument, which they prefer for differences |
+| `--model-sessions` | 1 | keep the cache of each agent's conversation in the engine between its steps; pays off with `--places` at least `--agents` |
+| `--model-prefix-stats` | | a file for a line per request of the language model: what it shares with the request before it, and how the engine admitted it |
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
 | `--park-every` | 0 | park an agent in a component storage after this many steps, and re-create it on the next locality |
 | `--lose-every` | 0 | throw an agent away after this many steps; the hub re-creates it from its conversation |
