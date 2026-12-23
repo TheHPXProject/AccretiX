@@ -185,6 +185,18 @@ int hpx_main(hpx::program_options::variables_map& vm)
         return 1;
     }
 
+    // The kinds of agents are plugins (agents/agent_factory.hpp). Without
+    // them, for instance in a copy of the program without lib/hpx, there is
+    // nothing to ask.
+    if (agents::all_definitions().empty())
+    {
+        std::printf("no kinds of agents are loaded: their plugin libraries "
+                    "(libhpx_accretix_*.so) belong in ../lib/hpx, seen from "
+                    "the directory of the program\n");
+        hpx::finalize();
+        return 1;
+    }
+
     // "auto" is no kind: the model decides for each question
     std::string const kind = vm["kind"].as<std::string>();
     agents::definition const* const definition = agents::find_definition(kind);

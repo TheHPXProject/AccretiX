@@ -147,6 +147,10 @@ struct hpx::traits::plugin_config_data<agents::agent_factory<Definition, Agent>>
 
 // The same for a kind with a component of its own
 //
+// Not tried yet: no kind has a component of its own so far, and nothing shows
+// that a component registered in a plugin library is created on the started
+// localities. The first such kind needs a test that does.
+//
 // The plugin name is pasted with ## by ACCRETIX_REGISTER_AGENT_ and by HPX's
 // macros, and an argument that is pasted isn't expanded first. The inner
 // HPX_PP_EXPAND expands the arguments, the name to one token

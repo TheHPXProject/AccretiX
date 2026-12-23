@@ -23,7 +23,8 @@ namespace agents {
         std::string agent_config_data(definition const& d)
         {
             // A value of the configuration is one line: the description may
-            // have several.
+            // have several. The runtime expands $[...] and ${...} in values,
+            // so a description must not have them.
             std::string description = d.description;
             std::replace(description.begin(), description.end(), '\n', ' ');
 

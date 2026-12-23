@@ -5,6 +5,7 @@
 //  file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 #include <hpx/hpx.hpp>
+#include <hpx/modules/synchronization.hpp>
 
 #include "agents/agent_factory.hpp"
 #include "agents/definition.hpp"
@@ -16,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -74,10 +76,14 @@ namespace agents {
         {
             loaded_kinds kinds;
 
-            hpx::util::section const* plugins =
-                hpx::get_runtime().get_config().get_section("hpx.plugins");
-            if (plugins == nullptr)
+            // Without any plugin, the configuration has no section
+            // hpx.plugins, and get_section throws instead of returning
+            // nullptr.
+            hpx::util::section const& config = hpx::get_runtime().get_config();
+            if (!config.has_section("hpx.plugins"))
                 return kinds;
+            hpx::util::section const* plugins =
+                config.get_section("hpx.plugins");
 
             std::string_view const prefix = agent_plugin_prefix;
             for (auto const& [name, section] : plugins->get_sections())
@@ -114,10 +120,18 @@ namespace agents {
 
         // Once, when it is first needed: the runtime loads the plugins when
         // it starts, and doesn't load others later.
+        //
+        // Not as the initializer of a static variable: the runtime's lookup of
+        // a plugin takes a lock that can suspend this HPX thread, and another
+        // HPX thread on the same worker that waited for the initialization of
+        // the static would block the worker's OS thread. hpx::call_once
+        // suspends the HPX threads that wait instead.
         loaded_kinds const& all_kinds()
         {
-            static loaded_kinds const kinds = load_kinds();
-            return kinds;
+            static hpx::once_flag loaded;
+            static std::optional<loaded_kinds> kinds;
+            hpx::call_once(loaded, [] { kinds = load_kinds(); });
+            return *kinds;
         }
     }    // namespace
 
