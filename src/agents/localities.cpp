@@ -36,13 +36,16 @@
 
 namespace agents::detail {
 
-    // On a started locality: the hub's request to leave. A promise gives
-    // out its future only once, so it is kept next to it.
+    // On a started locality: its supervision, and whether the hub has asked
+    // it to leave. The request may come before run_started_locality() has
+    // started the supervision; the locality leaves once both are there.
     struct leave_request
     {
-        hpx::promise<void> promise;
-        hpx::shared_future<void> future = promise.get_future();
-        std::atomic<bool> requested{false};
+        hpx::spinlock mtx;
+        std::optional<hpx::supervision::registry> registry;
+        std::uint64_t epoch = 0;
+        bool requested = false;
+        bool leaving = false;
     };
 
     leave_request& get_leave_request()
@@ -51,20 +54,79 @@ namespace agents::detail {
         return request;
     }
 
-    // becomes ready when the hub asks this locality to leave
-    hpx::shared_future<void> leave_requested()
+    // Leaves on purpose: tells the hub that this locality ends normally, and
+    // disconnects.
+    void leave(
+        hpx::supervision::registry const& registry, std::uint64_t const epoch)
     {
-        return get_leave_request().future;
+        // Leaving can hang: now and then hpx::disconnect doesn't return (seen
+        // on the card, for a locality that had joined shortly before). The
+        // hub can end the process if it runs on the same machine, but on
+        // another host it can only end ssh, and the program there would stay.
+        // So this locality ends itself if it hasn't left after half of the
+        // time the hub waits. This needs a thread of the operating system:
+        // the HPX threads may be the ones that hang.
+        std::uint32_t const here = hpx::get_locality_id();
+        std::thread([here, timeout = locality_options{}.leave_timeout / 2]() {
+            std::this_thread::sleep_for(timeout);
+            std::fprintf(
+                stderr, "locality %u: leaving takes too long, ending\n", here);
+            std::_Exit(EXIT_FAILURE);
+        }).detach();
+
+        hpx::supervision::publish_event(hpx::launch::sync, registry,
+            hpx::supervision::event::completed, epoch);
+        hpx::supervision::finalize();
+
+        hpx::error_code ec(hpx::throwmode::lightweight);
+        hpx::disconnect(ec);
+    }
+
+    // Starts leaving once the hub has asked for it and the supervision runs,
+    // in a thread of its own: the hub's request returns at once, and the
+    // locality's hpx_main has returned already.
+    void leave_if_ready(std::unique_lock<hpx::spinlock> l)
+    {
+        leave_request& request = get_leave_request();
+        if (!request.requested || !request.registry || request.leaving)
+            return;
+        request.leaving = true;
+        hpx::supervision::registry registry = *request.registry;
+        std::uint64_t const epoch = request.epoch;
+        l.unlock();
+
+        hpx::post([registry = std::move(registry), epoch]() {
+            leave(registry, epoch);
+        });
     }
 
     // Called by the hub. A second request is ignored.
     void request_leave()
     {
         leave_request& request = get_leave_request();
-        // Only decides who sets the promise, which publishes nothing else:
-        // relaxed suffices, the promise synchronizes by itself.
-        if (!request.requested.exchange(true, std::memory_order_relaxed))
-            request.promise.set_value();
+        std::unique_lock<hpx::spinlock> l(request.mtx);
+        request.requested = true;
+        leave_if_ready(std::move(l));
+    }
+
+    // Called by run_started_locality() once the supervision runs
+    void supervision_started(
+        hpx::supervision::registry registry, std::uint64_t const epoch)
+    {
+        leave_request& request = get_leave_request();
+        std::unique_lock<hpx::spinlock> l(request.mtx);
+        request.registry = std::move(registry);
+        request.epoch = epoch;
+        leave_if_ready(std::move(l));
+    }
+
+    // The registry refers to this locality's supervision: release it before
+    // HPX ends, not when the static object is destroyed
+    void forget_supervision()
+    {
+        leave_request& request = get_leave_request();
+        std::lock_guard<hpx::spinlock> l(request.mtx);
+        request.registry.reset();
     }
 
     // Ends this process at once, as a crash would: no answer, no goodbye.
@@ -397,24 +459,29 @@ namespace agents {
             started = d->started;
         }
 
-        // Ask those that are still there to leave. Errors are ignored: a
-        // locality can be gone in the meantime.
+        // The localities that are still there end together with this one:
+        // hpx::finalize on locality 0 shuts all of them down, and their
+        // supervision stops by itself then. Before that, all that may still
+        // run has to be one of them:
+        //
+        // - One that leaves ends on its own (leave()): wait for it.
+        // - One that supervision took for lost may still run, for instance
+        //   if it didn't answer in time: end it.
+        // - One that was killed has ended, supervision may not have noticed
+        //   it yet.
+        auto const ends_before = [](started_locality const& s) {
+            // flags only: the futures waited for below synchronize
+            return s.gone.is_ready() ||
+                s.on_gone->killed.load(std::memory_order_relaxed) ||
+                s.occupied->leaving;
+        };
         for (started_locality& s : started)
         {
-            if (!s.gone.is_ready())
-            {
-                hpx::error_code ec(hpx::throwmode::lightweight);
-                hpx::async<agents_request_leave_action>(s.id).get(ec);
-            }
-        }
-
-        // The runtime of locality 0 can only end once the others have
-        // disconnected, so wait for their processes. One that supervision
-        // took for lost may still run, for instance if it didn't answer in
-        // time: it isn't asked to leave, so end it.
-        for (started_locality& s : started)
-        {
-            if (s.gone.is_ready() &&
+            if (!ends_before(s))
+                continue;
+            if (s.occupied->leaving)
+                s.gone.wait_for(d->options.leave_timeout);
+            else if (s.gone.is_ready() &&
                 !s.on_gone->left.load(std::memory_order_acquire))
                 s.child.terminate().wait();
             wait_for_end(s.child, d->options.leave_timeout);
@@ -422,18 +489,22 @@ namespace agents {
 
         // A locality that left has removed itself from AGAS. One that is
         // still listed there ended otherwise: it was killed, and supervision
-        // hasn't noticed it yet. Without removing it, locality 0 would try to
-        // reach it when it ends, and fail. clean_up() runs only once, so this
-        // does nothing for those supervision has removed already.
+        // hasn't noticed it yet. Without removing it, hpx::finalize would try
+        // to reach it, and fail. clean_up() runs only once, so this does
+        // nothing for those supervision has removed already.
         for (started_locality const& s : started)
         {
-            s.on_gone->set_gone(s.id);
-            s.on_gone->clean_up(s.id);
+            if (ends_before(s))
+            {
+                s.on_gone->set_gone(s.id);
+                s.on_gone->clean_up(s.id);
+            }
         }
-
-        // Supervision ends here, so wait for the clean-ups it has started
         for (started_locality const& s : started)
-            s.on_gone->cleaned.wait();
+        {
+            if (ends_before(s))
+                s.on_gone->cleaned.wait();
+        }
 
         // Leave the joins of start() that leave() hasn't left already. The
         // localities are gone by now, so most of them are evicted, and there
@@ -445,7 +516,9 @@ namespace agents {
                 d->registry.leave(s.id, s.joined).wait();
         }
 
-        hpx::supervision::finalize();
+        // Supervision here isn't finalized: the started localities that are
+        // still there watch it until hpx::finalize ends them, and would take
+        // this locality for lost. hpx::finalize stops it as well.
     }
 
     hpx::supervision::joined_peer localities::start(bool const for_agents) const
@@ -821,7 +894,7 @@ namespace agents {
         // finds the name of its registry and joins this locality in turn (see
         // localities::start).
         detail::set_detection_time(detect);
-        hpx::supervision::registry const registry =
+        hpx::supervision::registry registry =
             hpx::supervision::init(hpx::launch::sync,
                 hpx::supervision::init_params{
                     .discovery = hpx::supervision::discovery_policy::only(
@@ -831,39 +904,26 @@ namespace agents {
         hpx::supervision::publish_event(hpx::launch::sync, registry,
             hpx::supervision::event::running, epoch);
 
-        // The agents run in actions of their own. This thread only waits
-        // until the hub asks this locality to leave.
+        hpx::register_shutdown_function(&detail::forget_supervision);
+        detail::supervision_started(std::move(registry), epoch);
+
+        // The agents run in actions of their own, and nothing has to wait
+        // here: hpx_main returns at once. A suspended thread would keep the
+        // termination detection of hpx::finalize from ending, which runs
+        // before any shutdown function. This locality ends in one of three
+        // ways:
         //
-        // If the hub is lost instead, it doesn't ask any more. Supervision
-        // here watches the hub, though, and once it finds the hub gone, its
-        // default handler ends this process with exit code 69
-        // (hpx::supervision::root_locality_failed_exit_code), without HPX's
-        // shutdown, which would wait for the hub. It finds that out within
-        // the detection time, as the hub does for this locality.
-        detail::leave_requested().wait();
-
-        // Leaving can hang: now and then hpx::disconnect doesn't return (seen
-        // on the card, for a locality that had joined shortly before). The
-        // hub can end the process if it runs on the same machine, but on
-        // another host it can only end ssh, and the program there would stay.
-        // So this locality ends itself if it hasn't left after half of the
-        // time the hub waits. This needs a thread of the operating system:
-        // the HPX threads may be the ones that hang.
-        std::uint32_t const here = hpx::get_locality_id();
-        std::thread([here, timeout = locality_options{}.leave_timeout / 2]() {
-            std::this_thread::sleep_for(timeout);
-            std::fprintf(
-                stderr, "locality %u: leaving takes too long, ending\n", here);
-            std::_Exit(EXIT_FAILURE);
-        }).detach();
-
-        // Tell the hub that this locality ends normally, and disconnect.
-        hpx::supervision::publish_event(hpx::launch::sync, registry,
-            hpx::supervision::event::completed, epoch);
-        hpx::supervision::finalize();
-
-        hpx::error_code ec(hpx::throwmode::lightweight);
-        return hpx::disconnect(ec);
+        // - the hub asks it to leave (localities::leave), and it leaves in a
+        //   thread of its own (detail::leave);
+        // - the application ends: hpx::finalize on locality 0 ends this
+        //   locality as well, and its supervision stops by itself;
+        // - the hub is lost: supervision here watches the hub, and once it
+        //   finds the hub gone, its default handler ends this process with
+        //   exit code 69 (hpx::supervision::root_locality_failed_exit_code),
+        //   without HPX's shutdown, which would wait for the hub. It finds
+        //   that out within the detection time, as the hub does for this
+        //   locality.
+        return 0;
     }
 
     // The tokens of occupy() that the hub holds, by their numbers

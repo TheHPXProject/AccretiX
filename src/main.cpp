@@ -168,8 +168,9 @@ namespace {
 
 int hpx_main(hpx::program_options::variables_map& vm)
 {
-    // A locality that the host has started: it only waits for agents, until
-    // the host lets it go.
+    // A locality that the host has started: it starts its supervision and
+    // returns, and runs the agents placed there until it leaves or the
+    // application ends.
     if (hpx::get_locality_id() != 0)
     {
         return agents::run_started_locality(
@@ -378,7 +379,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
     bool const kernels_ok = true;
 #endif
 
-    // Let the started localities go, before this one ends.
+    // Prepare the end of the started localities: hpx::finalize below ends
+    // those that are still there, together with this one.
     if (started)
     {
         std::printf("localities started: %zu, gone during the run: %zu\n",
