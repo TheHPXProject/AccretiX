@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Copyright (c) 2026 TheHPXProject
+
+     SPDX-License-Identifier: BSL-1.0
+     Distributed under the Boost Software License, Version 1.0. (See accompanying
+     file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt) -->
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 512' role='img' aria-label='One HPX program spans the host and the RISC-V cluster on the card' font-family='Helvetica, Arial, sans-serif' font-size='13'>
+<rect width='760' height='512' fill='#ffffff'/>
+<defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' fill='#8a8f98'/></marker>
+<marker id='c' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M0 0L10 5L0 10z' fill='#2f6fdf'/></marker></defs>
+<text x='24' y='34' font-size='15' font-weight='600' fill='#1f2328'>One HPX program spans the x86 host and the RISC-V cluster on the card</text>
+<rect x='24' y='56' width='176' height='72' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/>
+<text x='40' y='80' font-weight='600' fill='#1f2328'>MCP server</text><text x='40' y='96' font-size='11.5' fill='#57606a'>any program can ask</text><text x='40' y='112' font-size='11.5' fill='#57606a'>restarts the host if it fails</text>
+<path d='M112 128V160' fill='none' stroke='#8a8f98' stroke-width='1.25' marker-start='url(#a)' marker-end='url(#a)'/><text x='122' y='148' font-size='11.5' fill='#57606a'>questions</text>
+<rect x='32' y='248' width='160' height='72' rx='8' fill='#eef1f5' stroke='#8a8f98' stroke-width='1.25'/>
+<text x='44' y='272' font-weight='600' fill='#1f2328'>KV-store backup</text><text x='44' y='288' font-size='11.5' fill='#57606a'>the model’s sessions,</text><text x='44' y='304' font-size='11.5' fill='#57606a'>kept if a node fails</text>
+<rect x='24' y='160' width='176' height='176' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/>
+<text x='40' y='184' font-weight='600' fill='#1f2328'>x86 host</text><text x='40' y='200' font-size='11.5' fill='#57606a'>HPX locality</text><text x='40' y='216' font-size='11.5' fill='#57606a'>users ask questions</text><text x='40' y='232' font-size='11.5' fill='#57606a'>can run agents too</text>
+<path d='M112 336V376' fill='none' stroke='#8a8f98' stroke-width='1.25' stroke-dasharray='4 4' marker-start='url(#a)' marker-end='url(#a)'/><text x='122' y='360' font-size='11.5' fill='#57606a'>network</text>
+<rect x='24' y='376' width='176' height='72' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25' stroke-dasharray='4 4'/>
+<text x='40' y='400' font-weight='600' fill='#1f2328'>Other HPX localities</text><text x='40' y='416' font-size='11.5' fill='#57606a'>other hosts or clusters</text><text x='40' y='432' font-size='11.5' fill='#57606a'>optional, via network</text>
+<path d='M200 200H232' fill='none' stroke='#8a8f98' stroke-width='1.25' marker-start='url(#a)' marker-end='url(#a)'/>
+<path d='M216 200V456H232' fill='none' stroke='#8a8f98' stroke-width='1.25' stroke-dasharray='4 4' marker-end='url(#a)'/>
+<text x='216' y='190' text-anchor='middle' font-size='11.5' fill='#57606a'>PCIe</text>
+<rect x='232' y='56' width='504' height='336' rx='8' fill='#2f6fdf' fill-opacity='0.06' stroke='#2f6fdf' stroke-width='2'/>
+<text x='248' y='80' font-weight='600' fill='#1f2328'>Tenstorrent Blackhole p150a</text>
+<path d='M600 392V424' fill='none' stroke='#2f6fdf' stroke-width='1.25' stroke-dasharray='4 4' marker-start='url(#c)' marker-end='url(#c)'/><text x='612' y='412' font-size='11.5' fill='#57606a'>card-to-card link</text>
+<rect x='232' y='424' width='504' height='64' rx='8' fill='none' stroke='#2f6fdf' stroke-width='1.25' stroke-dasharray='4 4'/>
+<text x='248' y='448' font-weight='600' fill='#1f2328'>More p150a cards (optional)</text><text x='248' y='464' font-size='11.5' fill='#57606a'>each adds its own RISC-V localities and Tensix cores to the same program</text>
+<g fill='none' stroke='#8a8f98' stroke-width='1.25'><path d='M362 168V184'/><path d='M606 168V184'/><path d='M362 216V232'/><path d='M606 216V232'/><path d='M362 304V320' marker-end='url(#a)'/><path d='M606 304V320' marker-end='url(#a)'/></g>
+<g><rect x='248' y='96' width='228' height='72' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/><text x='264' y='120' font-weight='600' fill='#1f2328'>RISC-V node 1</text><text x='264' y='136' font-size='11.5' fill='#57606a'>HPX locality on 4 X280 cores</text><text x='264' y='152' font-size='11.5' fill='#57606a'>agents, tools, RVV vector code</text></g><g><rect x='492' y='96' width='228' height='72' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/><text x='508' y='120' font-weight='600' fill='#1f2328'>RISC-V node 2</text><text x='508' y='136' font-size='11.5' fill='#57606a'>HPX locality on 4 X280 cores</text><text x='508' y='152' font-size='11.5' fill='#57606a'>agents, tools, RVV vector code</text></g>
+<rect x='248' y='184' width='472' height='32' rx='8' fill='#eef1f5' stroke='#8a8f98' stroke-width='1.25'/>
+<text x='484' y='204' text-anchor='middle' font-size='11.5' fill='#1f2328'>Network-on-chip parcelport: less than 100 µs per remote call</text>
+<g><rect x='248' y='232' width='228' height='72' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/><text x='264' y='256' font-weight='600' fill='#1f2328'>RISC-V node 3</text><text x='264' y='272' font-size='11.5' fill='#57606a'>HPX locality on 4 X280 cores</text><text x='264' y='288' font-size='11.5' fill='#57606a'>agents, tools, RVV vector code</text></g><g><rect x='492' y='232' width='228' height='72' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/><text x='508' y='256' font-weight='600' fill='#1f2328'>RISC-V node 4</text><text x='508' y='272' font-size='11.5' fill='#57606a'>HPX locality on 4 X280 cores</text><text x='508' y='288' font-size='11.5' fill='#57606a'>agents, tools, RVV vector code</text></g>
+<rect x='248' y='320' width='472' height='56' rx='8' fill='none' stroke='#8a8f98' stroke-width='1.25'/>
+<text x='264' y='344' font-weight='600' fill='#1f2328'>120 Tensix cores</text><text x='264' y='360' font-size='11.5' fill='#57606a'>simulation and model arithmetic, 0.17 µs per command</text>
+</svg>
