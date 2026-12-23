@@ -10,7 +10,7 @@ This is a living document. Whoever changes the state it describes (a step done, 
 
 AccretiX has its core working: agents answer questions about two simulations on the host and the card’s four RISC-V nodes, survive localities that join, leave and are killed, and run their kernels on Tensix cores. Missing are the language model on the Tensix cores, the state stores, the MCP server, a third simulation and more cards. This document is for people who want to contribute: what AccretiX is meant to become, what works, what is missing, and where each missing piece starts.
 
-The machine with the Blackhole card is down at the time of writing. The state here is rebuilt from GitHub (the pull requests of [AccretiX](https://github.com/TheHPXProject/AccretiX), [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) and [HPX](https://github.com/TheHPXProject/hpx)) and from the study [hpx-tenstorrent-p150a](https://github.com/TheHPXProject/hpx-tenstorrent-p150a). Work that was only on that machine is listed in section 9.
+The machine with the Blackhole card was down from 2026-12-22 to 2026-12-23; what was only on it is accounted for in section 9. The state here is rebuilt from GitHub (the pull requests of [AccretiX](https://github.com/TheHPXProject/AccretiX), [hpx-blackhole-modules](https://github.com/TheHPXProject/hpx-blackhole-modules) and [HPX](https://github.com/TheHPXProject/hpx)) and from the study [hpx-tenstorrent-p150a](https://github.com/TheHPXProject/hpx-tenstorrent-p150a). Work that was only on that machine is listed in section 9.
 
 ## 1. What AccretiX is
 
@@ -295,7 +295,7 @@ A new kind of agent is a well-contained contribution: a kernel, its tools, a def
 
 - **A parcelport between host and card over PCIe** doesn’t exist; host and card talk over TCP.
 - [modules#34](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/34) (draft) has all nodes reach the blocks through their uncached aliases, so the blocks aren’t accessed both cached and uncached, which the L2CPU documentation advises against.
-- **Caution:** the card runs started on 2026-12-22 began with #34, and the card machine went down during them. Whether they caused it is not known; until it is, the uncached setting must not be used on the card. The step-by-step plan to find out is in coordination entries 139 and 140 of [chapter 22](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/main/22-tensix-datapar-backend/coordination.md).
+- **Caution:** the card runs started on 2026-12-22 began with #34, and the card machine went down during them. What is known: it froze a few seconds into a check of remote calls between two nodes with #34 (first with the uncached setting off, then on), and left no log line, neither on the host nor on the nodes; a node's console, which reaches the host through the card, read zeros at that moment. So the card most likely stopped answering the host over PCIe; which half of the check caused it is not known. Until it is, the uncached setting must not be used on the card. The machine now reboots itself after such a hang (a hardware watchdog), and runs on the card go one small step at a time. The step-by-step plan to find out is in coordination entries 139 and 140 of [chapter 22](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/main/22-tensix-datapar-backend/coordination.md).
 - Faster remote calls: most of the 80 to 104 µs is HPX overhead (finding the destination costs 16 µs).
 - Why posted writes on a fixed channel can hang a node, and why HPX can hang if the parcelport fails to start.
 
@@ -359,11 +359,11 @@ Good first contributions, roughly by size:
 
 ## 9. What is not on GitHub
 
-The machine with the card holds work that was never pushed. Until it is back, these count as lost or to be redone:
+The card machine is back (2026-12-23). What was only on it:
 
-- The AccretiX branch `agent-plugins` (`4f6e2f0`, the plugin library `accretix_heat`, 62 of 62 tests).
-- The results of the card runs started on 2026-12-22 (the parcelport through the uncached aliases, completion reports, timing, the tuner); none reached the study.
-- Local builds and run directories on the card machine, and the logs that would show what was running when it went down.
+- The AccretiX branch `agent-plugins` (the plugin library `accretix_heat`): rebased onto `main` and opened as draft PR [AccretiX#12](https://github.com/TheHPXProject/AccretiX/pull/12); it needs [hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896).
+- The results of the card runs started on 2026-12-22: lost, or rather never made. The machine went down during the check before the first round (5.10), so the runs themselves (the parcelport through the uncached aliases, completion reports, timing, the tuner) never ran and have to be redone. The check left no logs.
+- Local builds, run directories, and local branches that were backups, integration-only merges or prototypes: kept in a backup off the machine, not on GitHub; nothing in them is needed to continue. A WIP prototype of the replay in hpx-blackhole-modules (before the split of the module) is among them.
 - Not lost: the hub’s rework for stage 3, listed in the study’s [HANDOVER.md](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/main/HANDOVER.md#the-hub-of-the-demonstrator-on-these-changes) (section “The hub of the demonstrator on these changes”), not in chapter 17. [Steps 1](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L131) to [6](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L136) ([`5ce8b21`](https://github.com/TheHPXProject/AccretiX/commit/5ce8b217ac0dde673eb6abf9a58fd8dc01523fc7) to [`9a94c8a`](https://github.com/TheHPXProject/AccretiX/commit/9a94c8aae9b14206fb28639589a08eba968a076a)) and [step 9](https://github.com/TheHPXProject/hpx-tenstorrent-p150a/blob/63da798375c8c90950faef888363ef584318b4e0/HANDOVER.md?plain=1#L139) ([`bf746ef`](https://github.com/TheHPXProject/AccretiX/commit/bf746eff912ad98c613300bf5fb6bde55ee681b3), branch [`stage-3-join-leave`](https://github.com/TheHPXProject/AccretiX/tree/stage-3-join-leave), merged through [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3)) are all in AccretiX’s `main`.
 
 ## 10. Open decisions
