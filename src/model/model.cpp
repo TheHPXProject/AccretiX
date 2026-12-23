@@ -156,12 +156,13 @@ namespace agents {
         model::model([[maybe_unused]] std::string const& path,
             std::size_t const places, [[maybe_unused]] int const threads,
             [[maybe_unused]] bool const grammar,
-            [[maybe_unused]] bool const sessions)
+            [[maybe_unused]] bool const sessions,
+            [[maybe_unused]] std::string const& prefix_stats)
           : places_(static_cast<std::ptrdiff_t>(places))
         {
 #if defined(ACCRETIX_HAVE_LLAMA)
             language_model_ = std::make_shared<language_model>(
-                path, places, threads, grammar, sessions);
+                path, places, threads, grammar, sessions, prefix_stats);
 #else
             throw std::runtime_error(
                 "this program is built without llama.cpp, see "

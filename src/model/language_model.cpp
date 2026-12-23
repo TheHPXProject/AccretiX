@@ -26,6 +26,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -394,8 +396,28 @@ namespace agents {
         hpx::mutex replies_mutex;
         std::map<std::string, std::vector<std::string>> replies;
 
+        // A measurement of the prefill that sessions of the engine would
+        // save, if a file is given for it: for each request, the
+        // longest common prefix with the tokens the engine would have kept
+        // of the previous request of the same conversation.
+        struct previous_request
+        {
+            std::size_t number = 0;    // of the conversation, from 1
+            std::size_t prompt = 0;    // the tokens of its prompt
+            std::vector<llama_token> kept;
+        };
+        std::FILE* prefix_stats = nullptr;
+        hpx::mutex prefix_mutex;
+        std::map<std::string, previous_request> previous;
+
+        void record_prefix(conversation const& c,
+            std::vector<llama_token> const& prompt,
+            request_result const& result);
+
         ~impl()
         {
+            if (prefix_stats != nullptr)
+                std::fclose(prefix_stats);
             if (decoder)
             {
                 // ends once the requests that are left are done
@@ -413,7 +435,7 @@ namespace agents {
 
     language_model::language_model(std::string const& path,
         std::size_t const places, int const threads, bool const grammar,
-        bool const sessions)
+        bool const sessions, std::string const& prefix_stats)
       : impl_(std::make_unique<impl>())
       , use_grammar_(grammar)
       , use_sessions_(sessions)
@@ -445,6 +467,17 @@ namespace agents {
         impl_->vocab = llama_model_get_vocab(impl_->model);
         impl_->templates = common_chat_templates_init(impl_->model, "");
 
+        if (!prefix_stats.empty())
+        {
+            impl_->prefix_stats = std::fopen(prefix_stats.c_str(), "w");
+            if (impl_->prefix_stats == nullptr)
+                throw std::runtime_error("can't write " + prefix_stats);
+            std::fputs("conversation\tstep\tprompt\tkept\tmatched\t"
+                       "previous_prompt\treuse\tprefill\tprefill_session\t"
+                       "engine\tkept_after\tprompt_after\n",
+                impl_->prefix_stats);
+        }
+
         // A long-running engine: the agents submit their requests while it
         // runs. It has a place for each request it decodes at the same time.
         static std::vector<waiting_request> no_waiting_requests;
@@ -468,6 +501,87 @@ namespace agents {
     }
 
     language_model::~language_model() = default;
+
+    namespace {
+
+        // a few tokens as text, on one line
+        std::string some_text(llama_vocab const* vocab,
+            std::vector<llama_token> const& tokens, std::size_t from)
+        {
+            std::string text;
+            auto const end =
+                tokens.begin() + std::min(tokens.size(), from + 12);
+            std::for_each(tokens.begin() + std::min(tokens.size(), from), end,
+                [&](llama_token const token) {
+                    text += common_token_to_piece(vocab, token, true);
+                });
+            std::ranges::replace(text, '\n', '|');
+            std::ranges::replace(text, '\t', ' ');
+            return text;
+        }
+    }    // namespace
+
+    // What the engine would do with a session for each conversation, as it
+    // decides in admit_one: it keeps the prompt and the reply of a request,
+    // without the last token of the reply, which never enters the cache. A
+    // request that continues what is kept exactly prefills only the rest.
+    // One that shares only a prefix with it does the same if the prefix
+    // has at least 32 tokens (k_lcp_min_tokens), after the rest of what is
+    // kept is trimmed. Otherwise it prefills its whole prompt. This assumes
+    // that what is kept is never evicted.
+    void language_model::impl::record_prefix(conversation const& c,
+        std::vector<llama_token> const& prompt, request_result const& result)
+    {
+        std::vector<llama_token> const& generated = result.generated_tokens;
+        constexpr std::size_t lcp_min_tokens = 32;
+
+        std::string const key = conversation_key(c);
+
+        std::lock_guard<hpx::mutex> lock(prefix_mutex);
+        auto [it, first] = previous.try_emplace(key);
+        previous_request& p = it->second;
+        if (first)
+            p.number = previous.size();
+
+        auto const mismatch = std::ranges::mismatch(p.kept, prompt);
+        auto const matched = static_cast<std::size_t>(
+            std::distance(p.kept.begin(), mismatch.in1));
+
+        char const* reuse = "none";
+        std::size_t prefill_session = prompt.size();
+        if (!first && matched != 0 && matched < prompt.size())
+        {
+            if (matched == p.kept.size())
+            {
+                reuse = "exact";
+                prefill_session = prompt.size() - matched;
+            }
+            else if (matched >= lcp_min_tokens)
+            {
+                reuse = "prefix";
+                prefill_session = prompt.size() - matched;
+            }
+            else
+            {
+                reuse = "short";
+            }
+        }
+
+        std::fprintf(prefix_stats,
+            "%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%s\t%zu\t%zu\t%s\t%s\t%s\n",
+            p.number, c.steps.size(), prompt.size(), p.kept.size(), matched,
+            p.prompt, reuse, prompt.size(), prefill_session,
+            admission_source_name(result.admission_src),
+            some_text(vocab, p.kept, matched).c_str(),
+            some_text(vocab, prompt, matched).c_str());
+        std::fflush(prefix_stats);
+
+        p.prompt = prompt.size();
+        p.kept = prompt;
+        p.kept.insert(p.kept.end(), generated.begin(), generated.end());
+        if (!generated.empty())
+            p.kept.pop_back();
+    }
 
     namespace {
 
@@ -560,6 +674,9 @@ namespace agents {
                         /*add_special=*/false, /*parse_special=*/true));
             request.session_id = key;
         }
+        std::vector<llama_token> prompt;
+        if (impl_->prefix_stats != nullptr)
+            prompt = request.prompt_tokens;
         request.decode_budget = max_reply_tokens;
 
         // The grammar of the template allows only valid calls of the tools.
@@ -581,6 +698,8 @@ namespace agents {
         // decodes its request together with those of other agents.
         request_result const result =
             impl_->decoder->submit_request(std::move(request)).result.get();
+        if (impl_->prefix_stats != nullptr)
+            impl_->record_prefix(c, prompt, result);
 
         // the reply, up to its end
         common_chat_input reply;
