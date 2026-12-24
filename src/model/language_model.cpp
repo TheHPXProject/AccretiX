@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -223,10 +224,15 @@ namespace agents {
             tool_call call;
         };
 
+        // An argument that isn't a number is NaN, in both calls alike (a
+        // rejected answer, for instance).
         bool same_call(tool_call const& a, tool_call const& b)
         {
-            return a.name == b.name && a.arguments == b.arguments &&
-                a.texts == b.texts;
+            return a.name == b.name && a.texts == b.texts &&
+                std::ranges::equal(a.arguments, b.arguments,
+                    [](double const x, double const y) {
+                        return x == y || (std::isnan(x) && std::isnan(y));
+                    });
         }
 
         // The conversation as messages of a chat: the question, and for each
@@ -425,6 +431,7 @@ namespace agents {
         };
         std::FILE* prefix_stats = nullptr;
         bool prefix_stats_failed = false;
+        long long prefix_model = 0;    // ms since the epoch, at creation
         hpx::mutex prefix_mutex;
         std::map<std::string, previous_request> previous;
 
@@ -493,13 +500,22 @@ namespace agents {
                 throw std::runtime_error("can't write " + prefix_stats);
             std::fseek(impl_->prefix_stats, 0, SEEK_END);
             if (std::ftell(impl_->prefix_stats) == 0 &&
-                std::fputs("conversation\tstep\tprompt\tkept\tmatched\t"
-                           "previous_prompt\treuse\tprefill\tprefill_session\t"
-                           "engine\tkept_after\tprompt_after\n",
-                    impl_->prefix_stats) < 0)
+                (std::fputs("model\tconversation\tstep\tprompt\tkept\t"
+                            "matched\tprevious_prompt\treuse\tprefill\t"
+                            "prefill_session\tengine\tkept_after\t"
+                            "prompt_after\n",
+                     impl_->prefix_stats) < 0 ||
+                    std::fflush(impl_->prefix_stats) != 0))
             {
                 throw std::runtime_error("can't write " + prefix_stats);
             }
+
+            // tells apart the models of one run, as a hub that is created
+            // again creates the model again: the time it was created
+            impl_->prefix_model = static_cast<long long>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                    .count());
         }
 
         // A long-running engine: the agents submit their requests while it
@@ -592,10 +608,10 @@ namespace agents {
         }
 
         int const written = std::fprintf(prefix_stats,
-            "%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%s\t%zu\t%zu\t%s\t%s\t%s\n",
-            p.number, c.steps.size(), prompt.size(), p.kept.size(), matched,
-            p.prompt, reuse, prompt.size(), prefill_session,
-            admission_source_name(result.admission_src),
+            "%lld\t%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%s\t%zu\t%zu\t%s\t%s\t%s\n",
+            prefix_model, p.number, c.steps.size(), prompt.size(),
+            p.kept.size(), matched, p.prompt, reuse, prompt.size(),
+            prefill_session, admission_source_name(result.admission_src),
             some_text(vocab, p.kept, matched).c_str(),
             some_text(vocab, prompt, matched).c_str());
         if ((written < 0 || std::fflush(prefix_stats) != 0) &&
