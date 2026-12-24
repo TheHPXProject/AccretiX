@@ -337,6 +337,27 @@ namespace agents {
                 });
         }
 
+        // Whether texts tokenized one by one give the tokens of the whole
+        // text, up to where they meet: a BPE vocabulary that doesn't put a
+        // space before each text tokenized by itself. A SentencePiece
+        // vocabulary with a space prefix does, and so does a BPE vocabulary
+        // whose GGUF sets the metaspace prepend scheme "first", which
+        // llama.h doesn't expose: a text tokenized by itself shows it.
+        bool tokenizes_parts_alike(llama_vocab const* vocab)
+        {
+            if (llama_vocab_type(vocab) != LLAMA_VOCAB_TYPE_BPE)
+                return false;
+            std::vector<llama_token> const tokens = common_tokenize(
+                vocab, "x", /*add_special=*/false, /*parse_special=*/false);
+            if (tokens.empty())
+                return false;
+            // a space, or U+2581 where the vocabulary doesn't escape spaces
+            std::string const piece =
+                common_token_to_piece(vocab, tokens.front());
+            return !piece.starts_with(' ') &&
+                !piece.starts_with("\xE2\x96\x81");
+        }
+
         // The prompt as tokens. The template's own text holds special tokens
         // (for Qwen3 <|im_start|>). The texts of the messages (the question,
         // the results of tools and the model's replies) are marked as input:
@@ -353,15 +374,15 @@ namespace agents {
         // tokenized as a whole, as before; only a prompt with one is
         // tokenized part by part.
         //
-        // Only with a BPE vocabulary (Qwen, Llama 3): a SentencePiece
-        // vocabulary that adds a space prefix puts a space before each text
-        // that is tokenized by itself, which would change the messages. With
-        // one, a prompt is tokenized as a whole, as before this, and a control
-        // token spelled out in a message stays a control token.
+        // Only with a vocabulary that tokenizes parts alike (BPE without a
+        // prepended space: Qwen, Llama 3): one that puts a space before each
+        // text tokenized by itself would change the messages. With one that
+        // does, a prompt is tokenized as a whole, as before this, and a
+        // control token spelled out in a message stays a control token.
         std::vector<llama_token> tokenize_prompt(
             llama_vocab const* vocab, common_chat_prompt const& prompt)
         {
-            if (llama_vocab_type(vocab) != LLAMA_VOCAB_TYPE_BPE ||
+            if (!tokenizes_parts_alike(vocab) ||
                 std::ranges::none_of(
                     prompt.parts, [vocab](common_chat_prompt_part const& part) {
                         return part.is_input() &&
