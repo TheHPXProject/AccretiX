@@ -117,7 +117,7 @@ Instead of the sources, an installed llama.cpp with the engine can be used: with
 
 One engine decodes the requests of all agents together, `--places` at a time. llama.cpp's compute threads are HPX threads, so HPX needs as many worker threads as the model has compute threads (`-t` of hpxrun.py at least `--model-threads`), and a few more for the agents. The build sets `GGML_HPX=ON` and `GGML_OPENMP=OFF` for llama.cpp; an installed llama.cpp should be built the same way.
 
-The engine keeps the cache of each agent's conversation between its steps (`--model-sessions`, on by default), so that a step prefills only what is new. A kept cache holds one of the engine's places until it is taken for another request, so the sessions pay off when there are as many places as agents: with 16 places for 16 agents, `questions/heat.txt` takes 239 s instead of 503 s, and `questions/mixed.txt` 442 s instead of 593 s; with 8 places, the agents' caches take each other's places, and it takes 480 s instead of 494 s ([measurements](https://github.com/TheHPXProject/AccretiX-study/tree/main/06-language-model#sessions-of-the-engine-in-accretix-2026-12-23)). `--model-prefix-stats=<file>` writes a line for each request with what it shares with the request before it and how the engine admitted it.
+The engine keeps the cache of each agent's conversation between its steps (`--model-sessions`, on by default), so that a step prefills only what is new. A kept cache holds a sequence of the engine until it is taken for another request: with 16 places for 16 agents, `questions/heat.txt` takes 239 s instead of 503 s, and `questions/mixed.txt` 442 s instead of 593 s ([measurements](https://github.com/TheHPXProject/AccretiX-study/tree/main/06-language-model#sessions-of-the-engine-in-accretix-2026-12-23)). With fewer places than agents, the engine gets a sequence beyond the places for each agent beyond them (`--model-kept`, -1 by default), which only keeps that conversation's cache; each costs the memory of a place's cache, but no compute. With 8 places for 16 agents, `heat.txt` then takes 256 s instead of 390 s, and with 4 places 287 s ([measurements](https://github.com/TheHPXProject/AccretiX-study/tree/main/06-language-model#more-conversations-than-places-kept-sequences-2026-12-23)). `--model-prefix-stats=<file>` writes a line for each request with what it shares with the request before it and how the engine admitted it.
 
 ### With Tensix cores
 
@@ -169,7 +169,8 @@ hpxrun.py build/bin/accretix -l 4 -t 4 -p tcp -- --park-every=2 --move-every=3
 | `--model-file` | | a language model (GGUF) instead of the scripted one, needs `ACCRETIX_WITH_LLAMA` |
 | `--model-threads` | 8 | llama.cpp's compute threads, which are HPX threads |
 | `--model-grammar` | 0 | let the replies follow the grammar of the chat template, which allows only valid calls; the models then can't write arithmetic into an argument, which they prefer for differences |
-| `--model-sessions` | 1 | keep the cache of each agent's conversation in the engine between its steps; pays off with `--places` at least `--agents` |
+| `--model-sessions` | 1 | keep the cache of each agent's conversation in the engine between its steps |
+| `--model-kept` | -1 | with sessions, the conversations whose caches are kept beyond `--places`, each in a sequence of the engine that doesn't decode; -1: `--agents` minus `--places` |
 | `--model-prefix-stats` | | a file for a line per request of the language model: what it shares with the request before it, and how the engine admitted it |
 | `--move-every` | 0 | migrate an agent to the next locality after this many steps |
 | `--park-every` | 0 | park an agent in a component storage after this many steps, and re-create it on the next locality |

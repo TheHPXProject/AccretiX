@@ -66,10 +66,13 @@ namespace agents {
             //                 template
             // \param sessions whether the cache of each conversation is
             //                 kept between its steps
+            // \param kept     the conversations whose caches are kept
+            //                 beyond the places
             // \param prefix_stats  a file for the measurement of the prefill
             //                 that sessions save; empty: none
             model(std::string const& path, std::size_t places, int threads,
-                bool grammar, bool sessions, std::string const& prefix_stats);
+                bool grammar, bool sessions, std::size_t kept,
+                std::string const& prefix_stats);
 
             ~model();
 
