@@ -52,7 +52,7 @@ namespace agents {
         session const& s, std::uint32_t at)
     {
         // the part that holds position `at`, or the one that ends there
-        auto const it = std::find_if(s.parts.begin(), s.parts.end(),
+        auto const it = std::find_if(s.begin(), s.end(),
             [&](session_part const& p) { return at <= p.header.to; });
         auto const& part = *it;
         return continue_hash(
@@ -79,11 +79,11 @@ namespace agents {
             bool const known = found != sessions_.end();
             if (known)
             {
-                payload_bytes_ -= parts_bytes(found->second.parts);
+                payload_bytes_ -= parts_bytes(found->second);
             }
             session& s = sessions_[h.session_id];
             payload_bytes_ += part.payload.size();
-            s.parts.assign(1, std::move(part));
+            s.assign(1, std::move(part));
             return known ? added::started_over : added::appended;
         }
 
@@ -93,8 +93,8 @@ namespace agents {
             refuse(h, "the store has no part of the session before it");
         }
         session& s = found->second;
-        session_part_header const& first = s.parts.front().header;
-        std::uint32_t const end = s.parts.back().header.to;
+        session_part_header const& first = s.front().header;
+        std::uint32_t const end = s.back().header.to;
         if (h.model_id != first.model_id)
         {
             refuse(h, "its model differs from the session's");
@@ -117,7 +117,7 @@ namespace agents {
         if (h.from == end)
         {
             payload_bytes_ += part.payload.size();
-            s.parts.push_back(std::move(part));
+            s.push_back(std::move(part));
             return added::appended;
         }
 
@@ -125,24 +125,24 @@ namespace agents {
         // position h.from stay, that one is shortened to its tokens before
         // h.from (or goes, if it starts there), the later ones go. The head
         // is made before anything changes.
-        auto const holder = std::find_if(s.parts.begin(), s.parts.end(),
+        auto const holder = std::find_if(s.begin(), s.end(),
             [&](session_part const& p) { return h.from < p.header.to; });
-        auto const at = static_cast<std::size_t>(holder - s.parts.begin());
+        auto const at = static_cast<std::size_t>(holder - s.begin());
         std::vector<session_part> head;
         if (holder->header.from < h.from)
         {
             head.push_back(session_part_head(*holder, h.from));
         }
 
-        payload_bytes_ -= parts_bytes(s.parts, at);
-        s.parts.erase(holder, s.parts.end());
+        payload_bytes_ -= parts_bytes(s, at);
+        s.erase(holder, s.end());
         if (!head.empty())
         {
             payload_bytes_ += head.front().payload.size();
-            s.parts.push_back(std::move(head.front()));
+            s.push_back(std::move(head.front()));
         }
         payload_bytes_ += part.payload.size();
-        s.parts.push_back(std::move(part));
+        s.push_back(std::move(part));
         return added::truncated;
     }
 
@@ -151,14 +151,21 @@ namespace agents {
     {
         auto const found = sessions_.find(session_id);
         return found == sessions_.end() ? std::vector<session_part>{} :
-                                          found->second.parts;
+                                          found->second;
     }
 
     std::uint32_t session_parts_store::end(std::string const& session_id) const
     {
         auto const found = sessions_.find(session_id);
-        return found == sessions_.end() ? 0 :
-                                          found->second.parts.back().header.to;
+        return found == sessions_.end() ? 0 : found->second.back().header.to;
+    }
+
+    std::size_t session_parts_store::part_count() const noexcept
+    {
+        std::size_t n = 0;
+        std::for_each(sessions_.begin(), sessions_.end(),
+            [&](auto const& s) { n += s.second.size(); });
+        return n;
     }
 
     void session_parts_store::erase(std::string const& session_id)
@@ -166,7 +173,7 @@ namespace agents {
         auto const found = sessions_.find(session_id);
         if (found != sessions_.end())
         {
-            payload_bytes_ -= parts_bytes(found->second.parts);
+            payload_bytes_ -= parts_bytes(found->second);
             sessions_.erase(found);
         }
     }

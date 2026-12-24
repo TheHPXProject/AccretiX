@@ -85,7 +85,7 @@ endif()
 if(ACCRETIX_WITH_LLAMA)
   target_sources(
     accretix_agents PRIVATE model/language_model.cpp
-                            model/session_parts_store.cpp
+                            model/kv_store.cpp model/session_parts_store.cpp
   )
   target_compile_definitions(accretix_agents PUBLIC ACCRETIX_HAVE_LLAMA)
   target_link_libraries(accretix_agents PRIVATE llama-hpx-engine)

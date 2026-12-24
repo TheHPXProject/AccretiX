@@ -12,6 +12,7 @@
 #include "model/session_parts_store.hpp"
 
 #include "session_parts.h"
+#include "synthetic_parts.hpp"
 
 #include <hpx/modules/testing.hpp>
 
@@ -19,74 +20,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 using agents::session_parts_store;
+using synthetic::make_part;
+using synthetic::make_tokens;
 
 namespace {
-
-    session_kv_layout layout()
-    {
-        session_kv_layout l;
-        l.n_layer = 2;
-        l.n_head_kv = 1;
-        l.head_dim_k = 4;
-        l.head_dim_v = 4;
-        l.k_type = 1;    // GGML_TYPE_F16
-        l.v_type = 1;
-        return l;
-    }
-
-    // The part [from, to) of a session whose tokens are `tokens`, as the
-    // engine would send it
-    session_part make_part(std::vector<llama_token> const& tokens,
-        std::uint32_t from, std::uint32_t to, std::string const& id = "s",
-        std::uint64_t model = 7, session_kv_layout l = layout())
-    {
-        session_part p;
-        p.header.session_id = id;
-        p.header.from = from;
-        p.header.to = to;
-        p.header.model_id = model;
-        p.header.layout = l;
-        p.header.prefix_hash = session_tokens_hash(tokens.data(), from);
-        auto const put = [&](void const* data, std::size_t n) {
-            auto const* b = static_cast<std::uint8_t const*>(data);
-            p.payload.insert(p.payload.end(), b, b + n);
-        };
-        put(tokens.data() + from, 4 * std::size_t(to - from));
-        std::size_t const row = l.k_row_bytes();
-        std::size_t const v_pos = l.v_pos_bytes();
-        for (std::uint32_t layer = 0; layer != l.n_layer; ++layer)
-        {
-            for (std::size_t n : {row, v_pos})
-            {
-                for (std::uint32_t pos = from; pos != to; ++pos)
-                {
-                    for (std::size_t b = 0; b != n; ++b)
-                    {
-                        auto const v = static_cast<std::uint8_t>(layer * 31 +
-                            pos * 7 + b * 3 + n * 101 +
-                            static_cast<std::uint32_t>(tokens[pos]));
-                        p.payload.push_back(v);
-                    }
-                }
-            }
-        }
-        session_part_seal(p);
-        return p;
-    }
-
-    std::vector<llama_token> make_tokens(std::size_t n, llama_token first)
-    {
-        std::vector<llama_token> t(n);
-        std::iota(t.begin(), t.end(), first);
-        return t;
-    }
 
     // the store's parts of "s", merged, equal the part made for all of
     // `tokens`
@@ -185,7 +128,7 @@ int main()
     std::vector<llama_token> other = make_tokens(20, 3000);
     HPX_TEST(refused(store, make_part(other, 8, 12)));    // another history
     HPX_TEST(refused(store, make_part(t5, 10, 14, "s", 8)));    // model
-    session_kv_layout wide = layout();
+    session_kv_layout wide = synthetic::layout();
     wide.head_dim_k = 8;
     HPX_TEST(refused(store, make_part(t5, 10, 14, "s", 7, wide)));    // layout
     session_part corrupt = make_part(t5, 10, 14);

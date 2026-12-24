@@ -104,6 +104,20 @@ if(ACCRETIX_WITH_LLAMA)
   )
   target_compile_options(session_parts_store_test PRIVATE -Wall -Wextra)
   add_test(NAME session_parts_store COMMAND session_parts_store_test)
+
+  # and the component around it (model/kv_store.hpp), on one locality and
+  # moving between two
+  add_executable(kv_store_test kv_store_test.cpp)
+  target_link_libraries(
+    kv_store_test PRIVATE accretix_agents llama-hpx-engine HPX::wrap_main
+  )
+  target_compile_options(kv_store_test PRIVATE -Wall -Wextra)
+  add_test(NAME kv_store COMMAND kv_store_test --hpx:threads=2)
+  add_test(NAME kv_store_moved
+           COMMAND "${Python3_EXECUTABLE}" "${HPXRUN}" $<TARGET_FILE:kv_store_test>
+                   -l 2 -t ${ACCRETIX_TEST_THREADS} -p tcp
+  )
+  set_tests_properties(kv_store_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 endif()
 
 # The hub, with questions of several clients at the same time

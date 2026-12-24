@@ -6,6 +6,13 @@
 
 #pragma once
 
+#include <hpx/serialization/input_archive.hpp>
+#include <hpx/serialization/map.hpp>
+#include <hpx/serialization/output_archive.hpp>
+#include <hpx/serialization/serialize.hpp>
+#include <hpx/serialization/string.hpp>
+#include <hpx/serialization/vector.hpp>
+
 #include "session_parts.h"
 
 #include <cstddef>
@@ -13,6 +20,23 @@
 #include <map>
 #include <string>
 #include <vector>
+
+// HPX serializes a part in llama.cpp's wire format (session_part_to_bytes),
+// checked again when it is read
+inline void serialize(
+    hpx::serialization::output_archive& ar, session_part& part, unsigned)
+{
+    std::vector<std::uint8_t> bytes = session_part_to_bytes(part);
+    ar << bytes;
+}
+
+inline void serialize(
+    hpx::serialization::input_archive& ar, session_part& part, unsigned)
+{
+    std::vector<std::uint8_t> bytes;
+    ar >> bytes;
+    part = session_part_from_bytes(bytes.data(), bytes.size());
+}
 
 namespace agents {
 
@@ -27,9 +51,8 @@ namespace agents {
     // carries the hash of the tokens before it, so the store can tell
     // whether it continues the conversation it has.
     //
-    // This class only keeps the parts; the component around it, which the
-    // model's locality sends to and which moves with its locality, comes
-    // later.
+    // This class only keeps the parts; the component around it is kv_store
+    // (model/kv_store.hpp). Not thread-safe.
     class session_parts_store
     {
     public:
@@ -66,6 +89,9 @@ namespace agents {
             return sessions_.size();
         }
 
+        // the parts of all sessions
+        std::size_t part_count() const noexcept;
+
         // the bytes of all parts' payloads
         std::size_t payload_bytes() const noexcept
         {
@@ -73,15 +99,24 @@ namespace agents {
         }
 
     private:
-        struct session
-        {
-            std::vector<session_part> parts;
-        };
+        // the parts of a session, in order, from 0 without a gap
+        using session = std::vector<session_part>;
 
         // the hash of the session's tokens before position `at`, in
         // (0, end]
         static std::uint64_t tokens_hash_before(
             session const& s, std::uint32_t at);
+
+        friend class hpx::serialization::access;
+
+        // for the component around the store, which moves with its locality
+        template <typename Archive>
+        void serialize(Archive& ar, unsigned)
+        {
+            // clang-format off
+            ar & sessions_ & payload_bytes_;
+            // clang-format on
+        }
 
         std::map<std::string, session> sessions_;
         std::size_t payload_bytes_ = 0;
