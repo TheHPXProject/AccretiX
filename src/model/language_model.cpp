@@ -317,6 +317,107 @@ namespace agents {
                 c.question;
         }
 
+        // whether a token is a control token (for Qwen3 <|im_end|>)
+        bool is_control(llama_vocab const* vocab, llama_token const token)
+        {
+            return (llama_vocab_get_attr(vocab, token) &
+                       (LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_UNKNOWN)) !=
+                0;
+        }
+
+        // whether a text holds a control token
+        bool has_control_token(
+            llama_vocab const* vocab, std::string const& text)
+        {
+            return std::ranges::any_of(
+                common_tokenize(vocab, text, /*add_special=*/false,
+                    /*parse_special=*/true),
+                [vocab](llama_token const token) {
+                    return is_control(vocab, token);
+                });
+        }
+
+        // Whether texts tokenized one by one give the tokens of the whole
+        // text, up to where they meet: a BPE vocabulary that doesn't put a
+        // space before each text tokenized by itself. A SentencePiece
+        // vocabulary with a space prefix does, and so does a BPE vocabulary
+        // whose GGUF sets the metaspace prepend scheme "first", which
+        // llama.h doesn't expose: a text tokenized by itself shows it.
+        bool tokenizes_parts_alike(llama_vocab const* vocab)
+        {
+            if (llama_vocab_type(vocab) != LLAMA_VOCAB_TYPE_BPE)
+                return false;
+            std::vector<llama_token> const tokens = common_tokenize(
+                vocab, "x", /*add_special=*/false, /*parse_special=*/false);
+            if (tokens.empty())
+                return false;
+            // a space, or U+2581 where the vocabulary doesn't escape spaces
+            std::string const piece =
+                common_token_to_piece(vocab, tokens.front());
+            return !piece.starts_with(' ') &&
+                !piece.starts_with("\xE2\x96\x81");
+        }
+
+        // The prompt as tokens. The template's own text holds special tokens
+        // (for Qwen3 <|im_start|>). The texts of the messages (the question,
+        // the results of tools and the model's replies) are marked as input:
+        // a control token spelled out in one of them is tokenized as plain
+        // text, as llama.cpp's server does it, so that a message can't end
+        // its turn or start another. Tokens that aren't control tokens, like
+        // <tool_call>, are kept, as the model writes them in its replies.
+        //
+        // Tokenized part by part, a prompt splits tokens where a message and
+        // the template's text meet (the "." at the end of a message and the
+        // "\n\n" after it, which are one token in the whole text), so the
+        // model would see texts tokenized as it never saw them in training.
+        // A prompt whose messages hold no control token is therefore
+        // tokenized as a whole, as before; only a prompt with one is
+        // tokenized part by part.
+        //
+        // Only with a vocabulary that tokenizes parts alike (BPE without a
+        // prepended space: Qwen, Llama 3): one that puts a space before each
+        // text tokenized by itself would change the messages. With one that
+        // does, a prompt is tokenized as a whole, as before this, and a
+        // control token spelled out in a message stays a control token.
+        std::vector<llama_token> tokenize_prompt(
+            llama_vocab const* vocab, common_chat_prompt const& prompt)
+        {
+            if (!tokenizes_parts_alike(vocab) ||
+                std::ranges::none_of(
+                    prompt.parts, [vocab](common_chat_prompt_part const& part) {
+                        return part.is_input() &&
+                            has_control_token(vocab, part.text);
+                    }))
+            {
+                return common_tokenize(vocab, prompt.str(),
+                    /*add_special=*/false, /*parse_special=*/true);
+            }
+
+            std::vector<llama_token> result;
+            for (common_chat_prompt_part const& part : prompt.parts)
+            {
+                for (llama_token const token :
+                    common_tokenize(vocab, part.text, /*add_special=*/false,
+                        /*parse_special=*/true))
+                {
+                    if (part.is_input() && is_control(vocab, token))
+                    {
+                        std::ranges::copy(
+                            common_tokenize(vocab,
+                                llama_vocab_get_text(vocab, token),
+                                /*add_special=*/false,
+                                /*parse_special=*/false),
+                            std::back_inserter(result));
+                    }
+                    else
+                    {
+                        result.push_back(token);
+                    }
+                }
+            }
+            return result;
+        }
+
         // The prompt as the model saw it when it wrote the replies in it.
         //
         // The generation prompt that ends a prompt can be more than the
@@ -331,8 +432,12 @@ namespace agents {
         // The beginning of a reply is the longest beginning of the generation
         // prompt that the history has (for Qwen3: <|im_start|>assistant\n),
         // at least two tokens long, so that it isn't the beginning of every
-        // message. Nothing changes if the history has no reply yet, or if its
-        // replies have the whole generation prompt already.
+        // message. With a vocabulary that tokenizes parts alike, the texts of
+        // the messages can't hold it, as tokenize_prompt tokenizes control
+        // tokens in them as plain text; with another one a message can, and
+        // the rest of the generation prompt is inserted there as well.
+        // Nothing changes if the history has no reply yet, or if its replies
+        // have the whole generation prompt already.
         std::vector<llama_token> with_generation_prompts(
             std::vector<llama_token> const& prompt,
             std::vector<llama_token> const& generation)
@@ -732,9 +837,7 @@ namespace agents {
 
         submit_request request;
         request.request_id = impl_->next_request++;
-        request.prompt_tokens = common_tokenize(impl_->vocab,
-            session.prompt().str(), /*add_special=*/false,
-            /*parse_special=*/true);
+        request.prompt_tokens = tokenize_prompt(impl_->vocab, session.prompt());
 
         if (keep)
         {
