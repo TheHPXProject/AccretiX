@@ -460,11 +460,22 @@ namespace agents {
 
     language_model::language_model(std::string const& path,
         std::size_t const places, int const threads, bool const grammar,
-        bool const sessions, std::string const& prefix_stats)
+        bool const sessions, std::size_t const kept,
+        std::string const& prefix_stats)
       : impl_(std::make_unique<impl>())
       , use_grammar_(grammar)
       , use_sessions_(sessions)
     {
+        // llama.cpp's limit (256): the conversations beyond it are evicted
+        // from their sequences as without kept ones
+        std::size_t const max_sequences = llama_max_parallel_sequences();
+        if (places == 0 || places > max_sequences)
+        {
+            throw std::invalid_argument(hpx::util::format(
+                "the language model needs 1 to {} places, not {}",
+                max_sequences, places));
+        }
+
         init_llama();
 
         impl_->model = llama_model_load_from_file(
@@ -474,15 +485,21 @@ namespace agents {
 
         // The context of an agent grows with each step: room for about 4000
         // tokens each. A request is decoded as a whole, so the batch has to
-        // hold the prompts of all places.
+        // hold the prompts of all places. The sequences beyond the places
+        // only keep the caches of conversations between their steps: no
+        // more than places requests decode at a time, as model::ask lets
+        // only so many in.
         auto const n_places = static_cast<std::int32_t>(places);
+        auto const n_sequences = static_cast<std::int32_t>(
+            places + (std::min) (kept, max_sequences - places));
         constexpr std::int32_t tokens_per_place = 4096;
 
         llama_context_params params = llama_context_default_params();
-        params.n_ctx = static_cast<std::uint32_t>(n_places * tokens_per_place);
+        params.n_ctx =
+            static_cast<std::uint32_t>(n_sequences * tokens_per_place);
         params.n_batch =
             static_cast<std::uint32_t>(n_places * tokens_per_place);
-        params.n_seq_max = static_cast<std::uint32_t>(n_places);
+        params.n_seq_max = static_cast<std::uint32_t>(n_sequences);
         params.n_threads = threads;
         params.n_threads_batch = threads;
         impl_->context = llama_init_from_model(impl_->model, params);
@@ -527,8 +544,8 @@ namespace agents {
         options.lib.vocab = impl_->vocab;
         options.lib.n_vocab = llama_vocab_n_tokens(impl_->vocab);
         options.lib.batch_capacity = n_places * tokens_per_place;
-        options.lib.n_seq_max = n_places;
-        options.lib.initial_idle_slots = n_places;
+        options.lib.n_seq_max = n_sequences;
+        options.lib.initial_idle_slots = n_sequences;
         options.lib.keep_alive = true;
         options.preload.prompt_tokens = nullptr;
         options.preload.budgets = {};

@@ -267,14 +267,25 @@ int hpx_main(hpx::program_options::variables_map& vm)
     // (see server::model). All agents share it: a language model if a model
     // file is given, otherwise the scripted replacement.
     std::string const model_file = vm["model-file"].as<std::string>();
+
+    // With sessions, every agent's conversation keeps its cache: as many
+    // sequences beyond the places as agents beyond them, unless given.
+    std::size_t const places = vm["places"].as<std::size_t>();
+    std::size_t const agents_count = vm["agents"].as<std::size_t>();
+    std::size_t const model_kept = !vm["model-sessions"].as<bool>() ?
+        0 :
+        vm["model-kept"].as<int>() >= 0 ?
+        static_cast<std::size_t>(vm["model-kept"].as<int>()) :
+        agents_count > places ? agents_count - places :
+                                0;
     auto const make_model = [&](hpx::id_type const& where) {
         auto const place = hpx::named_target(where, hpx::find_root_locality());
         return model_file.empty() ?
-            hpx::new_<agents::model>(place, vm["places"].as<std::size_t>(),
-                vm["think-us"].as<std::int64_t>()) :
-            hpx::new_<agents::model>(place, model_file,
-                vm["places"].as<std::size_t>(), vm["model-threads"].as<int>(),
-                vm["model-grammar"].as<bool>(), vm["model-sessions"].as<bool>(),
+            hpx::new_<agents::model>(
+                place, places, vm["think-us"].as<std::int64_t>()) :
+            hpx::new_<agents::model>(place, model_file, places,
+                vm["model-threads"].as<int>(), vm["model-grammar"].as<bool>(),
+                vm["model-sessions"].as<bool>(), model_kept,
                 vm["model-prefix-stats"].as<std::string>());
     };
 
@@ -448,6 +459,11 @@ int main(int argc, char* argv[])
          "whether the language model keeps the cache of each agent's "
          "conversation between its steps, so that a step prefills only "
          "what is new")
+        ("model-kept", value<int>()->default_value(-1),
+         "the conversations whose caches the language model keeps beyond "
+         "the places, with sessions; -1: one for each agent beyond the "
+         "places. Each costs the memory of a place's cache; places and kept "
+         "ones are at most 256")
         ("model-prefix-stats", value<std::string>()->default_value(""),
          "a file for a measurement of the prefill that sessions save: one "
          "line for each request, with what it shares with the previous "

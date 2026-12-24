@@ -46,11 +46,15 @@ namespace agents {
         //                 template, which allows only valid calls
         // \param sessions whether the cache of each conversation is kept
         //                 between its steps
+        // \param kept     the conversations whose caches are kept beyond
+        //                 the places: the engine has places + kept sequences,
+        //                 of which at most places decode at a time; at most
+        //                 llama.cpp's 256 in all, fewer kept ones otherwise
         // \param prefix_stats  a file for a measurement of the prefill that
         //                 sessions save, one line for each request; empty:
         //                 none
         language_model(std::string const& path, std::size_t places, int threads,
-            bool grammar = false, bool sessions = true,
+            bool grammar = false, bool sessions = true, std::size_t kept = 0,
             std::string const& prefix_stats = {});
 
         // stops the engine, and frees the model
