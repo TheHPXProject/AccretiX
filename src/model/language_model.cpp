@@ -352,10 +352,17 @@ namespace agents {
         // A prompt whose messages hold no control token is therefore
         // tokenized as a whole, as before; only a prompt with one is
         // tokenized part by part.
+        //
+        // Only with a BPE vocabulary (Qwen, Llama 3): a SentencePiece
+        // vocabulary that adds a space prefix puts a space before each text
+        // that is tokenized by itself, which would change the messages. With
+        // one, a prompt is tokenized as a whole, as before this, and a control
+        // token spelled out in a message stays a control token.
         std::vector<llama_token> tokenize_prompt(
             llama_vocab const* vocab, common_chat_prompt const& prompt)
         {
-            if (std::ranges::none_of(
+            if (llama_vocab_type(vocab) != LLAMA_VOCAB_TYPE_BPE ||
+                std::ranges::none_of(
                     prompt.parts, [vocab](common_chat_prompt_part const& part) {
                         return part.is_input() &&
                             has_control_token(vocab, part.text);
