@@ -432,10 +432,12 @@ namespace agents {
         // The beginning of a reply is the longest beginning of the generation
         // prompt that the history has (for Qwen3: <|im_start|>assistant\n),
         // at least two tokens long, so that it isn't the beginning of every
-        // message. The texts of the messages can't hold it, as tokenize_prompt
-        // tokenizes control tokens in them as plain text. Nothing changes if
-        // the history has no reply yet, or if its replies have the whole
-        // generation prompt already.
+        // message. With a vocabulary that tokenizes parts alike, the texts of
+        // the messages can't hold it, as tokenize_prompt tokenizes control
+        // tokens in them as plain text; with another one a message can, and
+        // the rest of the generation prompt is inserted there as well.
+        // Nothing changes if the history has no reply yet, or if its replies
+        // have the whole generation prompt already.
         std::vector<llama_token> with_generation_prompts(
             std::vector<llama_token> const& prompt,
             std::vector<llama_token> const& generation)
