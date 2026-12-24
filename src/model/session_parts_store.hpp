@@ -18,7 +18,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 // HPX serializes a part in llama.cpp's wire format (session_part_to_bytes),
@@ -35,7 +37,15 @@ inline void serialize(
 {
     std::vector<std::uint8_t> bytes;
     ar >> bytes;
-    part = session_part_from_bytes(bytes.data(), bytes.size());
+    session_part read = session_part_from_bytes(bytes.data(), bytes.size());
+    // from_bytes checks only the framing: the checksums, the layout and the
+    // range as add() does, so that a moved store holds only valid parts
+    std::string const problem = session_part_check(read);
+    if (!problem.empty())
+    {
+        throw std::runtime_error("a serialized KV part is invalid: " + problem);
+    }
+    part = std::move(read);
 }
 
 namespace agents {

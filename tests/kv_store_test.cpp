@@ -6,8 +6,9 @@
 
 // The KV store as a component: parts added and read back through its
 // actions, a refused part as an error at the sender, and the store moving to
-// every other locality with its sessions (run with hpxrun.py on 2 localities
-// for that).
+// every other locality with its sessions. The moves need more than one
+// locality: the test kv_store_moved runs it with hpxrun.py on 2, and it
+// prints to how many other localities it moved the store.
 
 #include <hpx/hpx.hpp>
 #include <hpx/hpx_main.hpp>
@@ -25,6 +26,7 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using added = agents::session_parts_store::added;
@@ -62,6 +64,20 @@ namespace {
             merged.payload == whole.payload;
     }
 
+    // whether the store refuses the part, as an error at the sender
+    bool add_refused(agents::kv_store const& store, session_part part)
+    {
+        try
+        {
+            store.add_part(std::move(part)).get();
+            return false;
+        }
+        catch (std::exception const&)
+        {
+            return true;
+        }
+    }
+
     // a conversation of two turns, the second one trimmed
     void fill(agents::kv_store const& store, std::string const& id,
         std::vector<llama_token>& tokens)
@@ -88,16 +104,8 @@ namespace {
 
         // a gap: refused at the sender, the session unchanged
         std::vector<session_part> const before = store.parts("a").get();
-        bool refused = false;
-        try
-        {
-            store.add_part(make_part(make_tokens(40, 1), 30, 35, "a")).get();
-        }
-        catch (std::exception const&)
-        {
-            refused = true;
-        }
-        HPX_TEST(refused);
+        HPX_TEST(
+            add_refused(store, make_part(make_tokens(40, 1), 30, 35, "a")));
         HPX_TEST(same_parts(store.parts("a").get(), before));
 
         agents::kv_store_stats const s = store.stats().get();
@@ -118,11 +126,15 @@ namespace {
         agents::kv_store const store = agents::create_kv_store(there);
         std::vector<llama_token> t;
         fill(store, "b", t);
+        HPX_TEST(
+            add_refused(store, make_part(make_tokens(40, 1), 30, 35, "b")));
         std::vector<session_part> const before = store.parts("b").get();
 
         hpx::components::migrate<agents::server::kv_store>(
             store.get_id(), hpx::find_here())
             .get();
+        HPX_TEST(
+            hpx::get_colocation_id(store.get_id()).get() == hpx::find_here());
         HPX_TEST(same_parts(store.parts("b").get(), before));
         for (llama_token x : make_tokens(5, 700))
             t.push_back(x);
@@ -132,10 +144,12 @@ namespace {
         hpx::components::migrate<agents::server::kv_store>(
             store.get_id(), there)
             .get();
+        HPX_TEST(hpx::get_colocation_id(store.get_id()).get() == there);
         HPX_TEST(holds(store, "b", t));
         agents::kv_store_stats const s = store.stats().get();
         HPX_TEST_EQ(s.parts, std::size_t(4));
         HPX_TEST_EQ(s.added, std::size_t(4));
+        HPX_TEST_EQ(s.refused, std::size_t(1));
     }
 }    // namespace
 

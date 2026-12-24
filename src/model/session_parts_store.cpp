@@ -75,16 +75,15 @@ namespace agents {
             {
                 refuse(h, "it starts at 0 with tokens before it");
             }
-            auto const found = sessions_.find(h.session_id);
-            bool const known = found != sessions_.end();
-            if (known)
-            {
-                payload_bytes_ -= parts_bytes(found->second);
-            }
-            session& s = sessions_[h.session_id];
-            payload_bytes_ += part.payload.size();
-            s.assign(1, std::move(part));
-            return known ? added::started_over : added::appended;
+            // everything that can throw happens before the store changes
+            std::size_t const bytes = part.payload.size();
+            session fresh;
+            fresh.push_back(std::move(part));
+            auto const [it, inserted] =
+                sessions_.try_emplace(fresh.front().header.session_id);
+            payload_bytes_ = payload_bytes_ - parts_bytes(it->second) + bytes;
+            it->second.swap(fresh);
+            return inserted ? added::appended : added::started_over;
         }
 
         auto const found = sessions_.find(h.session_id);
@@ -114,6 +113,10 @@ namespace agents {
             refuse(h, "the tokens before it aren't the session's");
         }
 
+        // Everything that can throw happens before the session changes: the
+        // head below, and the room for the parts, so that the push_backs
+        // don't allocate. A failed add leaves the session as it was.
+        s.reserve(s.size() + 1);
         if (h.from == end)
         {
             payload_bytes_ += part.payload.size();
@@ -123,8 +126,9 @@ namespace agents {
 
         // Cut the session back to h.from: the parts before the one that holds
         // position h.from stay, that one is shortened to its tokens before
-        // h.from (or goes, if it starts there), the later ones go. The head
-        // is made before anything changes.
+        // h.from (or goes, if it starts there), the later ones go. At most
+        // the head and the part come after the parts kept, so the session
+        // grows by one part at most, which the reserve above made room for.
         auto const holder = std::find_if(s.begin(), s.end(),
             [&](session_part const& p) { return h.from < p.header.to; });
         auto const at = static_cast<std::size_t>(holder - s.begin());
