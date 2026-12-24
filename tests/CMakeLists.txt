@@ -95,6 +95,17 @@ add_test(
 )
 set_tests_properties(agent_base_moved PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
+# The KV store's parts of each conversation (model/session_parts_store.hpp),
+# with synthetic parts in llama.cpp's format
+if(ACCRETIX_WITH_LLAMA)
+  add_executable(session_parts_store_test session_parts_store_test.cpp)
+  target_link_libraries(
+    session_parts_store_test PRIVATE accretix_agents llama-hpx-engine
+  )
+  target_compile_options(session_parts_store_test PRIVATE -Wall -Wextra)
+  add_test(NAME session_parts_store COMMAND session_parts_store_test)
+endif()
+
 # The hub, with questions of several clients at the same time
 add_executable(hub_test hub_test.cpp)
 
