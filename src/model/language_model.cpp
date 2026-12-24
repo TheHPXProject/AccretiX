@@ -216,13 +216,28 @@ namespace agents {
             return result.dump();
         }
 
+        // A reply as the model wrote it, and the call that was parsed from it
+        struct reply_text
+        {
+            std::string text;    // empty: not to be used
+            tool_call call;
+        };
+
+        bool same_call(tool_call const& a, tool_call const& b)
+        {
+            return a.name == b.name && a.arguments == b.arguments &&
+                a.texts == b.texts;
+        }
+
         // The conversation as messages of a chat: the question, and for each
         // step the call of the model and the result of the tool
         // \param replies  the model's own text of the replies, by step, as far
-        //                 as it is known; a step whose text isn't known is
-        //                 written as the call that was parsed from it
+        //                 as it is known; a step whose text isn't known, or
+        //                 whose text belongs to another call (from a step that
+        //                 was given up and asked again), is written as the
+        //                 call that was parsed from it
         std::vector<common_chat_msg> to_messages(definition const& d,
-            conversation const& c, std::vector<std::string> const& replies)
+            conversation const& c, std::vector<reply_text> const& replies)
         {
             std::vector<common_chat_msg> messages;
 
@@ -245,9 +260,11 @@ namespace agents {
                 // with_generation_prompts). The template writes the
                 // arguments of a parsed call in its own way: 0.0 where the
                 // model wrote 0, for instance.
-                std::string const* const text =
-                    i < replies.size() && !replies[i].empty() ? &replies[i] :
-                                                                nullptr;
+                std::string const* const text = i < replies.size() &&
+                        !replies[i].text.empty() &&
+                        same_call(replies[i].call, s.call) ?
+                    &replies[i].text :
+                    nullptr;
 
                 // a reply that wasn't a call
                 if (s.call.name.empty())
@@ -394,7 +411,7 @@ namespace agents {
         // With sessions: the text of each reply of each agent's conversation,
         // by step, until the agent answers
         hpx::mutex replies_mutex;
-        std::map<std::string, std::vector<std::string>> replies;
+        std::map<std::string, std::vector<reply_text>> replies;
 
         // A measurement of the prefill that sessions of the engine would
         // save, if a file is given for it: for each request, the
@@ -407,6 +424,7 @@ namespace agents {
             std::vector<llama_token> kept;
         };
         std::FILE* prefix_stats = nullptr;
+        bool prefix_stats_failed = false;
         hpx::mutex prefix_mutex;
         std::map<std::string, previous_request> previous;
 
@@ -469,13 +487,19 @@ namespace agents {
 
         if (!prefix_stats.empty())
         {
-            impl_->prefix_stats = std::fopen(prefix_stats.c_str(), "w");
+            // appended: a hub that is created again creates the model again
+            impl_->prefix_stats = std::fopen(prefix_stats.c_str(), "a");
             if (impl_->prefix_stats == nullptr)
                 throw std::runtime_error("can't write " + prefix_stats);
-            std::fputs("conversation\tstep\tprompt\tkept\tmatched\t"
-                       "previous_prompt\treuse\tprefill\tprefill_session\t"
-                       "engine\tkept_after\tprompt_after\n",
-                impl_->prefix_stats);
+            std::fseek(impl_->prefix_stats, 0, SEEK_END);
+            if (std::ftell(impl_->prefix_stats) == 0 &&
+                std::fputs("conversation\tstep\tprompt\tkept\tmatched\t"
+                           "previous_prompt\treuse\tprefill\tprefill_session\t"
+                           "engine\tkept_after\tprompt_after\n",
+                    impl_->prefix_stats) < 0)
+            {
+                throw std::runtime_error("can't write " + prefix_stats);
+            }
         }
 
         // A long-running engine: the agents submit their requests while it
@@ -567,14 +591,23 @@ namespace agents {
             }
         }
 
-        std::fprintf(prefix_stats,
+        int const written = std::fprintf(prefix_stats,
             "%zu\t%zu\t%zu\t%zu\t%zu\t%zu\t%s\t%zu\t%zu\t%s\t%s\t%s\n",
             p.number, c.steps.size(), prompt.size(), p.kept.size(), matched,
             p.prompt, reuse, prompt.size(), prefill_session,
             admission_source_name(result.admission_src),
             some_text(vocab, p.kept, matched).c_str(),
             some_text(vocab, prompt, matched).c_str());
-        std::fflush(prefix_stats);
+        if ((written < 0 || std::fflush(prefix_stats) != 0) &&
+            !prefix_stats_failed)
+        {
+            // The measurement is incomplete, the reply is still valid.
+            prefix_stats_failed = true;
+            std::fputs("language model: the measurement of the prefill ("
+                       "--model-prefix-stats) can't be written, it is "
+                       "incomplete from here\n",
+                stderr);
+        }
 
         p.prompt = prompt.size();
         p.kept = prompt;
@@ -588,8 +621,8 @@ namespace agents {
         // the call of a tool in a reply, parsed with the parser that belongs
         // to the template
         //
-        // \param calls  the number of calls the parser found in the reply; a
-        //               reply that the parser can't read counts as one
+        // \param calls  the number of calls the parser found in the reply; in
+        //               a reply that it can't read, the number of tools named
         tool_call parse_reply(definition const& d, common_chat_session& session,
             common_chat_input const& reply, std::size_t& calls)
         {
@@ -608,6 +641,10 @@ namespace agents {
                 std::smatch name;
                 static std::regex const named(
                     R"re("name"\s*:\s*"([a-z_]+)")re");
+                calls = static_cast<std::size_t>(std::max<std::ptrdiff_t>(1,
+                    std::distance(std::sregex_iterator(reply.text.begin(),
+                                      reply.text.end(), named),
+                        std::sregex_iterator())));
                 if (std::regex_search(reply.text, name, named))
                 {
                     if (tool const* t = d.find_tool(name[1].str()))
@@ -637,7 +674,7 @@ namespace agents {
         // The router asks once for each question: its cache isn't kept.
         bool const keep = use_sessions_ && c.kind.name != router_name;
         std::string const key = keep ? conversation_key(c) : std::string();
-        std::vector<std::string> replies;
+        std::vector<reply_text> replies;
         if (keep)
         {
             std::lock_guard<hpx::mutex> lock(impl_->replies_mutex);
@@ -720,16 +757,24 @@ namespace agents {
         // it had asked for at once).
         if (keep)
         {
+            // An answer that run_tool accepts ends the agent: one number.
+            bool const answers = call.name == "answer" &&
+                call.arguments.size() == 1 && std::isfinite(call.arguments[0]);
+
             std::lock_guard<hpx::mutex> lock(impl_->replies_mutex);
-            if (call.name == "answer")
+            if (answers)
             {
                 impl_->replies.erase(key);
             }
             else
             {
-                std::vector<std::string>& texts = impl_->replies[key];
-                texts.resize(c.steps.size() + 1);
-                texts[c.steps.size()] = calls <= 1 ? reply.text : std::string();
+                // A step that was given up can end after the steps that
+                // followed it; to_messages uses a text only with its call.
+                std::vector<reply_text>& texts = impl_->replies[key];
+                if (texts.size() < c.steps.size() + 1)
+                    texts.resize(c.steps.size() + 1);
+                texts[c.steps.size()] = {
+                    calls <= 1 ? reply.text : std::string(), call};
             }
         }
         return call;
