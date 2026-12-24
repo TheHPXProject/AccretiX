@@ -64,8 +64,12 @@ namespace agents {
             // \param threads  the number of llama.cpp's compute threads
             // \param grammar  whether the replies follow the grammar of the
             //                 template
+            // \param sessions whether the cache of each conversation is
+            //                 kept between its steps
+            // \param prefix_stats  a file for the measurement of the prefill
+            //                 that sessions save; empty: none
             model(std::string const& path, std::size_t places, int threads,
-                bool grammar);
+                bool grammar, bool sessions, std::string const& prefix_stats);
 
             ~model();
 

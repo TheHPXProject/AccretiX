@@ -274,7 +274,8 @@ int hpx_main(hpx::program_options::variables_map& vm)
                 vm["think-us"].as<std::int64_t>()) :
             hpx::new_<agents::model>(place, model_file,
                 vm["places"].as<std::size_t>(), vm["model-threads"].as<int>(),
-                vm["model-grammar"].as<bool>());
+                vm["model-grammar"].as<bool>(), vm["model-sessions"].as<bool>(),
+                vm["model-prefix-stats"].as<std::string>());
     };
 
     std::vector<std::string> questions;
@@ -443,6 +444,14 @@ int main(int argc, char* argv[])
          "whether the language model may only write valid calls of tools; "
          "it then can't write arithmetic into an argument, which it "
          "prefers for differences")
+        ("model-sessions", value<bool>()->default_value(true),
+         "whether the language model keeps the cache of each agent's "
+         "conversation between its steps, so that a step prefills only "
+         "what is new")
+        ("model-prefix-stats", value<std::string>()->default_value(""),
+         "a file for a measurement of the prefill that sessions save: one "
+         "line for each request, with what it shares with the previous "
+         "request of its conversation and how the engine admitted it")
         ("move-every", value<std::size_t>()->default_value(0),
          "agents move to another locality after so many steps")
         ("park-every", value<std::size_t>()->default_value(0),
