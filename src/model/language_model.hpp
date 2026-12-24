@@ -48,7 +48,8 @@ namespace agents {
         //                 between its steps
         // \param kept     the conversations whose caches are kept beyond
         //                 the places: the engine has places + kept sequences,
-        //                 of which at most places decode at a time
+        //                 of which at most places decode at a time; at most
+        //                 llama.cpp's 256 in all, fewer kept ones otherwise
         // \param prefix_stats  a file for a measurement of the prefill that
         //                 sessions save, one line for each request; empty:
         //                 none

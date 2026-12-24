@@ -466,6 +466,16 @@ namespace agents {
       , use_grammar_(grammar)
       , use_sessions_(sessions)
     {
+        // llama.cpp's limit (256): the conversations beyond it are evicted
+        // from their sequences as without kept ones
+        std::size_t const max_sequences = llama_max_parallel_sequences();
+        if (places == 0 || places > max_sequences)
+        {
+            throw std::invalid_argument(hpx::util::format(
+                "the language model needs 1 to {} places, not {}",
+                max_sequences, places));
+        }
+
         init_llama();
 
         impl_->model = llama_model_load_from_file(
@@ -480,7 +490,8 @@ namespace agents {
         // more than places requests decode at a time, as model::ask lets
         // only so many in.
         auto const n_places = static_cast<std::int32_t>(places);
-        auto const n_sequences = static_cast<std::int32_t>(places + kept);
+        auto const n_sequences = static_cast<std::int32_t>(
+            places + (std::min) (kept, max_sequences - places));
         constexpr std::int32_t tokens_per_place = 4096;
 
         llama_context_params params = llama_context_default_params();

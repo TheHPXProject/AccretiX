@@ -462,7 +462,8 @@ int main(int argc, char* argv[])
         ("model-kept", value<int>()->default_value(-1),
          "the conversations whose caches the language model keeps beyond "
          "the places, with sessions; -1: one for each agent beyond the "
-         "places. Each costs the memory of a place's cache")
+         "places. Each costs the memory of a place's cache; places and kept "
+         "ones are at most 256")
         ("model-prefix-stats", value<std::string>()->default_value(""),
          "a file for a measurement of the prefill that sessions save: one "
          "line for each request, with what it shares with the previous "
