@@ -322,7 +322,9 @@ int hpx_main(hpx::program_options::variables_map& vm)
             hpx::new_<agents::model>(place, model_file, places,
                 vm["model-threads"].as<int>(), vm["model-grammar"].as<bool>(),
                 vm["model-sessions"].as<bool>(), model_kept,
-                vm["model-prefix-stats"].as<std::string>(), kv_store_id);
+                vm["model-prefix-stats"].as<std::string>(),
+                vm["model-kv-unified"].as<bool>(),
+                vm["model-kv-cells"].as<std::size_t>(), kv_store_id);
     };
 
     std::vector<std::string> questions;
@@ -516,6 +518,15 @@ int main(int argc, char* argv[])
          "whether the language model sends a part of each conversation's "
          "cache to the KV store after each step, and a model created again "
          "restores the conversations from it; needs --model-sessions")
+        ("model-kv-unified", value<bool>()->default_value(false),
+         "whether all conversations of the language model share one cache, "
+         "in which each grows as long as there are free cells, instead of "
+         "a stream of the same size for each; a full cache makes the model "
+         "fail, it doesn't evict yet")
+        ("model-kv-cells", value<std::size_t>()->default_value(0),
+         "the cells of the language model's cache in all, for all "
+         "conversations together; 0: 4096 for each place and each kept "
+         "conversation")
         ("model-prefix-stats", value<std::string>()->default_value(""),
          "a file for a measurement of the prefill that sessions save: one "
          "line for each request, with what it shares with the previous "

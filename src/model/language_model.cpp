@@ -590,7 +590,8 @@ namespace agents {
     language_model::language_model(std::string const& path,
         std::size_t const places, int const threads, bool const grammar,
         bool const sessions, std::size_t const kept,
-        std::string const& prefix_stats, hpx::id_type const& kv_store_id)
+        std::string const& prefix_stats, bool const kv_unified,
+        std::size_t const kv_cells, hpx::id_type const& kv_store_id)
       : impl_(std::make_unique<impl>())
       , use_grammar_(grammar)
       , use_sessions_(sessions)
@@ -623,9 +624,19 @@ namespace agents {
             places + (std::min) (kept, max_sequences - places));
         constexpr std::int32_t tokens_per_place = 4096;
 
+        // The cache has a stream of n_ctx / n_seq_max cells for each
+        // sequence, or, unified, one stream of n_ctx cells that all
+        // sequences share. Either is allocated as a whole here.
+        if (kv_cells > std::numeric_limits<std::uint32_t>::max())
+        {
+            throw std::invalid_argument(hpx::util::format(
+                "the language model's cache can't have {} cells", kv_cells));
+        }
         llama_context_params params = llama_context_default_params();
-        params.n_ctx =
+        params.n_ctx = kv_cells != 0 ?
+            static_cast<std::uint32_t>(kv_cells) :
             static_cast<std::uint32_t>(n_sequences * tokens_per_place);
+        params.kv_unified = kv_unified;
         params.n_batch =
             static_cast<std::uint32_t>(n_places * tokens_per_place);
         params.n_seq_max = static_cast<std::uint32_t>(n_sequences);

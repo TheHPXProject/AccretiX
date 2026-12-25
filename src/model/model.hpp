@@ -70,6 +70,10 @@ namespace agents {
             //                 beyond the places
             // \param prefix_stats  a file for the measurement of the prefill
             //                 that sessions save; empty: none
+            // \param kv_unified whether all conversations share one cache
+            //                 instead of one stream for each sequence
+            // \param kv_cells the cells of the cache in all; 0: 4096 for
+            //                 each sequence
             // \param kv_store the KV store (kv_store.hpp) that gets a part
             //                 of each conversation's cache after each step
             //                 (a model with a store serves one hub, see
@@ -78,7 +82,8 @@ namespace agents {
             //                 sessions.
             model(std::string const& path, std::size_t places, int threads,
                 bool grammar, bool sessions, std::size_t kept,
-                std::string const& prefix_stats,
+                std::string const& prefix_stats, bool kv_unified,
+                std::size_t kv_cells,
                 hpx::id_type const& kv_store = hpx::invalid_id);
 
             ~model();
