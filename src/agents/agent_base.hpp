@@ -15,6 +15,7 @@
 
 #include <hpx/hpx.hpp>
 
+#include "agents/buffer.hpp"
 #include "agents/conversation.hpp"
 
 #include <utility>
@@ -28,7 +29,11 @@ namespace agents {
     struct saved_state
     {
         agent_kind kind;
-        std::vector<char> data;    // in a form that only this kind knows
+
+        // in a form that only this kind knows; a buffer, since the output
+        // archive grows it while writing, and a received state is copied
+        // into it right after it is resized
+        buffer<char> data;
     };
 
     // Turns the state of an agent into bytes, and back. The state must not

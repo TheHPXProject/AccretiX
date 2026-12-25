@@ -294,7 +294,7 @@ What is needed besides this repository, with the versions this branch is built a
 
 | what | version | for |
 |---|---|---|
-| HPX | master at [`621de02be4`](https://github.com/TheHPXProject/hpx/commit/621de02be4) or later ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), `hpx::get_plugin_factory`) | everything |
+| HPX | master at [`aed2b43571`](https://github.com/TheHPXProject/hpx/commit/aed2b43571) or later ([hpx#8896](https://github.com/TheHPXProject/hpx/pull/8896), `hpx::get_plugin_factory`; [hpx#8904](https://github.com/TheHPXProject/hpx/pull/8904), `hpx::util::default_init_allocator` for `agents::buffer`) | everything |
 | HPX options | `HPX_WITH_DISTRIBUTED_RUNTIME`, `HPX_WITH_NETWORKING`, `HPX_WITH_PARCELPORT_TCP`, `HPX_WITH_SUPERVISION`, `HPX_WITH_FAULT_TOLERANCE`, `HPX_WITH_FORCE_DISCONNECT` on; `HPX_WITH_VERIFY_LOCKS_BACKTRACE` off (it makes connecting localities very slow) | localities that come and go |
 | GCC | 14.2, on the host and for the nodes (the compiler of the card's Debian 13) | |
 | Boost, hwloc | 1.87.0, 2.12.0 | HPX |
