@@ -168,7 +168,9 @@ namespace agents {
         // \param number the conversation's number, 1 to options.numbered, if
         //              whoever asks numbers its questions. 0: the hub numbers
         //              it. The future holds an error for a number outside that
-        //              range, or one of an open question.
+        //              range, or one given before (a numbered conversation is
+        //              asked once on each hub), and if the hub has to number
+        //              a new question but has no number left.
         //
         // The question is answered also if the returned future is dropped. The
         // future holds an error if finish() was called before, or if the hub

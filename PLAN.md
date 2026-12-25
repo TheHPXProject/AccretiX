@@ -191,6 +191,7 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
     - checkpoints of the store;
     - measurements with AccretiX's workload (what the store costs per turn, restores against prefills, the zeroing of a received part's payload), then step 15;
     - why a run whose hub is killed takes 670 to 1450 s against about 230 s without, with or without the store;
+    - the hub ends a conversation (erases its parts) once it has the outcome, before locality 0 has received it: if the hub's locality is lost in between, the question is asked again and its new model prefills instead of restoring (the answers stay right);
     - stable numbers for the questions of coordinators: the hub numbers them in the order they reach it, so after a lost hub such a conversation can get another number, and its parts are neither restored nor erased.
   - Measured with InferX's approach:
     - resuming takes 0.04 of the recomputation (1.4 s against 39.2 s);

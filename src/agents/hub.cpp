@@ -512,10 +512,12 @@ namespace agents {
         std::size_t open = 0;
         bool finished = false;
 
-        // Guarded by mtx as well: the numbers of the open questions, the last
-        // number the hub gave (after options.numbered), and the answers to the
-        // questions of coordinators, by key
+        // Guarded by mtx as well: the numbers of the open questions, the
+        // numbered ones given so far, the last number the hub gave (after
+        // options.numbered), and the answers to the questions of
+        // coordinators, by key
         std::set<std::uint64_t> open_numbers;
+        std::set<std::uint64_t> used_numbers;
         std::uint64_t last_number = 0;
         std::map<std::pair<std::uint64_t, std::string>,
             hpx::shared_future<outcome>>
@@ -562,18 +564,16 @@ namespace agents {
             HPX_THROW_EXCEPTION(hpx::error::invalid_status,
                 "agents::server::hub::ask", "the hub takes no more questions");
         }
+        // A numbered conversation is asked once on each hub: the model's
+        // caches and the KV store know it by its number
         if (given > state_->options.numbered ||
-            (given != 0 && state_->open_numbers.contains(given)) ||
-            (given == 0 &&
-                state_->last_number ==
-                    std::numeric_limits<std::uint64_t>::max()))
+            (given != 0 && state_->used_numbers.contains(given)))
         {
             l.unlock();
             HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
                 "agents::server::hub::ask",
                 "the number of a question is not one of the hub's numbered "
-                "ones, or one of an open question, or the hub has no number "
-                "left");
+                "ones, or was given before");
         }
 
         // Gives the answer from a shared future, which can't be returned as is
@@ -587,9 +587,10 @@ namespace agents {
             key.owner != 0 && state_->open_numbers.contains(key.owner);
         hpx::promise<outcome> promise;
         hpx::shared_future<outcome> answer;
+        std::pair<std::uint64_t, std::string> k;
         if (keyed)
         {
-            auto const k = std::make_pair(key.owner, std::move(key.name));
+            k = std::make_pair(key.owner, std::move(key.name));
             if (auto const it = state_->keyed.find(k);
                 it != state_->keyed.end())
             {
@@ -597,14 +598,28 @@ namespace agents {
                 l.unlock();
                 return from(answer);
             }
+        }
 
+        // A new question: the hub numbers it unless it has a number, and
+        // refuses it, without any change, if it has no number left
+        if (given == 0 &&
+            state_->last_number == std::numeric_limits<std::uint64_t>::max())
+        {
+            l.unlock();
+            HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                "agents::server::hub::ask", "the hub has no number left");
+        }
+        if (keyed)
+        {
             // Stands for the answer until the thread for it exists, which is
             // created without the lock
             answer = promise.get_future().share();
-            state_->keyed.emplace(k, answer);
+            state_->keyed.emplace(std::move(k), answer);
         }
 
         std::uint64_t const number = given != 0 ? given : ++state_->last_number;
+        if (given != 0)
+            state_->used_numbers.insert(given);
         state_->open_numbers.insert(number);
         ++state_->open;
         l.unlock();

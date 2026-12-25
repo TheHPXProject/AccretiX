@@ -218,6 +218,10 @@ namespace {
         agents::outcome const t = third.get();
         HPX_TEST(t.history.is_done());
         HPX_TEST_EQ(t.history.number, std::uint64_t(3));
+
+        // A numbered conversation is asked once on each hub, also once it
+        // has ended
+        HPX_TEST_THROW(hub.ask(question, kind, {}, 3).get(), hpx::exception);
         HPX_TEST_EQ(hub.ask(question, kind, {}, 1).get().history.number,
             std::uint64_t(1));
 
