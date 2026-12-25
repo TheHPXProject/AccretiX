@@ -86,10 +86,16 @@ namespace agents {
             // and uses no core.
             tool_call ask(conversation const& c);
 
+            // The conversation has its outcome, the hub won't ask for it
+            // again: the language model's KV store forgets it. Nothing for
+            // the script.
+            void end(conversation const& c);
+
             // how many requests it has answered so far
             std::size_t get_requests() const;
 
             HPX_DEFINE_COMPONENT_ACTION(model, ask)
+            HPX_DEFINE_COMPONENT_ACTION(model, end)
             HPX_DEFINE_COMPONENT_ACTION(model, get_requests)
 
         private:
@@ -120,6 +126,10 @@ namespace agents {
         {
             return hpx::async<server::model::ask_action>(this->get_id(), c);
         }
+        hpx::future<void> end(conversation const& c) const
+        {
+            return hpx::async<server::model::end_action>(this->get_id(), c);
+        }
         std::size_t get_requests() const
         {
             return hpx::async<server::model::get_requests_action>(
@@ -131,5 +141,7 @@ namespace agents {
 
 HPX_REGISTER_ACTION_DECLARATION(
     agents::server::model::ask_action, agents_model_ask_action)
+HPX_REGISTER_ACTION_DECLARATION(
+    agents::server::model::end_action, agents_model_end_action)
 HPX_REGISTER_ACTION_DECLARATION(agents::server::model::get_requests_action,
     agents_model_get_requests_action)

@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -221,6 +222,13 @@ namespace {
             std::uint64_t(1));
 
         hub.finish().get();
+
+        // All numbers are numbered ones: none is left for the hub
+        agents::hub_options all;
+        all.numbered = std::numeric_limits<std::uint64_t>::max();
+        agents::hub const full = agents::create_hub(m, all);
+        HPX_TEST_THROW(full.ask(question, kind).get(), hpx::exception);
+        full.finish().get();
     }
 
     // A kind that the hub doesn't know is an error of the one who asks

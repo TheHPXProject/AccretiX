@@ -190,7 +190,8 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
     - the engine reporting evictions, and the model restoring an evicted conversation from the store, or prefilling it again, whichever is faster (decided 2026-12-24);
     - checkpoints of the store;
     - measurements with AccretiX's workload (what the store costs per turn, restores against prefills, the zeroing of a received part's payload), then step 15;
-    - why a run whose hub is killed takes 670 to 1450 s against about 230 s without, with or without the store.
+    - why a run whose hub is killed takes 670 to 1450 s against about 230 s without, with or without the store;
+    - stable numbers for the questions of coordinators: the hub numbers them in the order they reach it, so after a lost hub such a conversation can get another number, and its parts are neither restored nor erased.
   - Measured with InferX's approach:
     - resuming takes 0.04 of the recomputation (1.4 s against 39.2 s);
     - about 144 KiB per token, so a turn of 80 tokens is 12 MB and pauses decoding for 3 to 5 ms;

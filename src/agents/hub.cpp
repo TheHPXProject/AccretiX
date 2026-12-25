@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -456,6 +457,20 @@ namespace agents {
                     }
                 }
             }
+
+            // The outcome stands, the hub won't ask for this conversation
+            // again: the model forgets it (its KV store), also without an
+            // answer. If that fails, it only costs memory.
+            try
+            {
+                m.end(c).get();
+            }
+            catch (std::exception const& e)
+            {
+                std::fprintf(stderr,
+                    "hub: the model keeps conversation %" PRIu64 ": %s\n",
+                    number, e.what());
+            }
             return o;
         }
     }    // namespace
@@ -548,13 +563,17 @@ namespace agents {
                 "agents::server::hub::ask", "the hub takes no more questions");
         }
         if (given > state_->options.numbered ||
-            (given != 0 && state_->open_numbers.contains(given)))
+            (given != 0 && state_->open_numbers.contains(given)) ||
+            (given == 0 &&
+                state_->last_number ==
+                    std::numeric_limits<std::uint64_t>::max()))
         {
             l.unlock();
             HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
                 "agents::server::hub::ask",
                 "the number of a question is not one of the hub's numbered "
-                "ones, or one of an open question");
+                "ones, or one of an open question, or the hub has no number "
+                "left");
         }
 
         // Gives the answer from a shared future, which can't be returned as is

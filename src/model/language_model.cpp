@@ -549,11 +549,12 @@ namespace agents {
 
         // With a KV store: the store, this model's owner epoch there, the
         // conversations this model's engine has seen (asked or imported),
-        // and how many it imported
+        // each with its import, which a request of it waits for, and how many
+        // it imported
         std::optional<kv_store> store;
         std::uint64_t owner = 0;
         hpx::mutex known_mutex;
-        std::set<std::string> known;
+        std::map<std::string, hpx::shared_future<void>> known;
         std::atomic<std::size_t> imported{0};
         std::atomic<std::size_t> imported_tokens{0};
         std::atomic<std::size_t> import_failed{0};
@@ -857,11 +858,23 @@ namespace agents {
     // without the store.
     void language_model::impl::restore(std::string const& key)
     {
+        // A request of a conversation whose import is under way waits for it
+        // (an agent that replaced one that was given up)
+        hpx::promise<void> imported_here;
         {
-            std::lock_guard<hpx::mutex> lock(known_mutex);
-            if (!known.insert(key).second)
+            std::unique_lock<hpx::mutex> lock(known_mutex);
+            auto const [it, first] = known.try_emplace(key);
+            if (!first)
+            {
+                hpx::shared_future<void> const pending = it->second;
+                lock.unlock();
+                pending.wait();
                 return;
+            }
+            it->second = imported_here.get_future().share();
         }
+        auto const done = hpx::experimental::scope_exit(
+            [&imported_here]() { imported_here.set_value(); });
         try
         {
             std::vector<session_part> parts = store->parts(key).get();
@@ -992,21 +1005,13 @@ namespace agents {
             }
         }
 
-        // The conversation has ended: the store forgets it, and takes none
-        // of its parts that are still on their way. A newer owner keeps it.
-        if (answers && impl_->store)
-        {
-            try
-            {
-                impl_->store->erase(key, impl_->owner).get();
-            }
-            catch (std::exception const& e)
-            {
-                std::fprintf(stderr,
-                    "language model: the KV store keeps %s: %s\n", key.c_str(),
-                    e.what());
-            }
-        }
         return call;
+    }
+
+    void language_model::end(conversation const& c)
+    {
+        if (!use_sessions_ || c.kind.name == router_name || !impl_->store)
+            return;
+        impl_->store->erase(conversation_key(c), impl_->owner).get();
     }
 }    // namespace agents

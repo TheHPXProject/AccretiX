@@ -27,6 +27,7 @@
 HPX_REGISTER_COMPONENT(
     hpx::components::component<agents::server::model>, agents_model)
 HPX_REGISTER_ACTION(agents::server::model::ask_action, agents_model_ask_action)
+HPX_REGISTER_ACTION(agents::server::model::end_action, agents_model_end_action)
 HPX_REGISTER_ACTION(agents::server::model::get_requests_action,
     agents_model_get_requests_action)
 
@@ -189,6 +190,14 @@ namespace agents {
             if (think_time_.count() != 0)
                 hpx::this_thread::sleep_for(think_time_);
             return choose_next_call(c);
+        }
+
+        void model::end([[maybe_unused]] conversation const& c)
+        {
+#if defined(ACCRETIX_HAVE_LLAMA)
+            if (language_model_)
+                language_model_->end(c);
+#endif
         }
 
         std::size_t model::get_requests() const
