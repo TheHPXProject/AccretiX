@@ -460,10 +460,23 @@ namespace agents {
 
             // The outcome stands, the hub won't ask for this conversation
             // again: the model forgets it (its KV store), also without an
-            // answer. If that fails, it only costs memory.
+            // answer. If that fails, it only costs memory, so the hub waits
+            // for it no longer than for a step, and returns the outcome.
             try
             {
-                m.end(c).get();
+                hpx::future<void> ended = m.end(c);
+                if (ended.wait_for(options.step_timeout) ==
+                    hpx::future_status::timeout)
+                {
+                    std::fprintf(stderr,
+                        "hub: the model doesn't end conversation %" PRIu64
+                        " in time\n",
+                        number);
+                }
+                else
+                {
+                    ended.get();
+                }
             }
             catch (std::exception const& e)
             {

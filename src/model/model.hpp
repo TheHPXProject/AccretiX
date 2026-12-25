@@ -72,8 +72,10 @@ namespace agents {
             //                 that sessions save; empty: none
             // \param kv_store the KV store (kv_store.hpp) that gets a part
             //                 of each conversation's cache after each step
-            //                 and restores the conversations this model
-            //                 doesn't know; invalid: none. Needs sessions.
+            //                 (a model with a store serves one hub, see
+            //                 create_hub) and restores the conversations
+            //                 this model doesn't know; invalid: none. Needs
+            //                 sessions.
             model(std::string const& path, std::size_t places, int threads,
                 bool grammar, bool sessions, std::size_t kept,
                 std::string const& prefix_stats,

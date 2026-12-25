@@ -202,7 +202,10 @@ namespace agents {
 
     // Creates a hub on the given locality, with its id managed on locality 0.
     // The started localities of the options have to exist until the hub has
-    // finished.
+    // finished. A model with a KV store serves one hub: its store knows a
+    // conversation by kind, number and question, without the hub, and
+    // refuses the parts of a conversation another hub has ended (until the
+    // next model claims it).
     hub create_hub(model const& m, hub_options const& options,
         hpx::id_type const& where = hpx::find_here());
 
