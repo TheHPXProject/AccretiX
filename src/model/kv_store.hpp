@@ -82,9 +82,7 @@ namespace agents {
             template <typename Archive>
             void serialize(Archive& ar, unsigned)
             {
-                // clang-format off
                 ar & store_ & added_ & refused_ & owner_ & ended_;
-                // clang-format on
             }
 
         private:

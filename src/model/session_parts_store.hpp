@@ -127,9 +127,7 @@ namespace agents {
         template <typename Archive>
         void serialize(Archive& ar, unsigned)
         {
-            // clang-format off
             ar & sessions_ & payload_bytes_;
-            // clang-format on
         }
 
         std::map<std::string, session> sessions_;
