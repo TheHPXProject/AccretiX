@@ -197,6 +197,13 @@ namespace {
             store, make_part(make_tokens(40, 1), 30, 35, "b"), owner));
         std::vector<session_part> const before = store.parts("b").get();
 
+        // A part larger than HPX's zero-copy threshold (8 KB): its payload
+        // is sent from the part, not copied, both ways
+        std::vector<llama_token> const big = make_tokens(2000, 1000);
+        HPX_TEST(store.add_part(make_part(big, 0, 2000, "big"), owner).get() ==
+            added::appended);
+        HPX_TEST(holds(store, "big", big));
+
         // an erased session, which stays erased after the moves
         std::vector<llama_token> const c = make_tokens(10, 900);
         HPX_TEST(store.add_part(make_part(c, 0, 10, "c"), owner).get() ==
@@ -219,10 +226,11 @@ namespace {
             .get();
         HPX_TEST(hpx::get_colocation_id(store.get_id()).get() == there);
         HPX_TEST(holds(store, "b", t));
+        HPX_TEST(holds(store, "big", big));
         HPX_TEST(add_refused(store, make_part(c, 0, 10, "c"), owner));
         agents::kv_store_stats const s = store.stats().get();
-        HPX_TEST_EQ(s.parts, std::size_t(4));
-        HPX_TEST_EQ(s.added, std::size_t(5));
+        HPX_TEST_EQ(s.parts, std::size_t(5));
+        HPX_TEST_EQ(s.added, std::size_t(6));
         HPX_TEST_EQ(s.refused, std::size_t(2));
         HPX_TEST_EQ(s.owner, owner);
     }
