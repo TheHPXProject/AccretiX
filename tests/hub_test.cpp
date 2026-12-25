@@ -231,7 +231,15 @@ namespace {
         agents::hub_options all;
         all.numbered = std::numeric_limits<std::uint64_t>::max();
         agents::hub const full = agents::create_hub(m, all);
-        HPX_TEST_THROW(full.ask(question, kind).get(), hpx::exception);
+        try
+        {
+            full.ask(question, kind).get();
+            HPX_TEST(false);
+        }
+        catch (hpx::exception const& e)
+        {
+            HPX_TEST(agents::is_refused_question(e));
+        }
         full.finish().get();
     }
 

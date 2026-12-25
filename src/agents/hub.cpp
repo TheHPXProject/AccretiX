@@ -564,7 +564,7 @@ namespace agents {
             }
             catch (std::runtime_error const& e)
             {
-                // an error code that only this uses, see is_refused_question
+                // the error code of a refusal, see is_refused_question
                 HPX_THROW_EXCEPTION(hpx::error::version_unknown,
                     "agents::server::hub::ask", e.what());
             }
@@ -614,12 +614,14 @@ namespace agents {
         }
 
         // A new question: the hub numbers it unless it has a number, and
-        // refuses it, without any change, if it has no number left
+        // refuses it, without any change, if it has no number left. That is
+        // a refusal of the question: a coordinator that asks it reports it
+        // to its model, and the hub doesn't do the step again.
         if (given == 0 &&
             state_->last_number == std::numeric_limits<std::uint64_t>::max())
         {
             l.unlock();
-            HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+            HPX_THROW_EXCEPTION(hpx::error::version_unknown,
                 "agents::server::hub::ask", "the hub has no number left");
         }
         if (keyed)
