@@ -470,6 +470,7 @@ namespace agents {
                 hpx::new_<hpx::components::component_storage>(hpx::named_target(
                     hpx::find_root_locality(), hpx::find_root_locality())))
           , places(static_cast<std::ptrdiff_t>(options.agents))
+          , last_number(options.numbered)
         {
         }
 
@@ -496,8 +497,9 @@ namespace agents {
         std::size_t open = 0;
         bool finished = false;
 
-        // Guarded by mtx as well: the numbers of the open questions, the next
-        // number, and the answers to the questions of coordinators, by key
+        // Guarded by mtx as well: the numbers of the open questions, the last
+        // number the hub gave (after options.numbered), and the answers to the
+        // questions of coordinators, by key
         std::set<std::uint64_t> open_numbers;
         std::uint64_t last_number = 0;
         std::map<std::pair<std::uint64_t, std::string>,
@@ -519,8 +521,8 @@ namespace agents {
 
     server::hub::~hub() = default;
 
-    hpx::future<outcome> server::hub::ask(
-        std::string question, agent_kind kind, question_key key)
+    hpx::future<outcome> server::hub::ask(std::string question, agent_kind kind,
+        question_key key, std::uint64_t const given)
     {
         // A kind that a client gives may be wrong. Only an empty one is
         // decided later, by the model.
@@ -544,6 +546,15 @@ namespace agents {
             l.unlock();
             HPX_THROW_EXCEPTION(hpx::error::invalid_status,
                 "agents::server::hub::ask", "the hub takes no more questions");
+        }
+        if (given > state_->options.numbered ||
+            (given != 0 && state_->open_numbers.contains(given)))
+        {
+            l.unlock();
+            HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                "agents::server::hub::ask",
+                "the number of a question is not one of the hub's numbered "
+                "ones, or one of an open question");
         }
 
         // Gives the answer from a shared future, which can't be returned as is
@@ -574,7 +585,7 @@ namespace agents {
             state_->keyed.emplace(k, answer);
         }
 
-        std::uint64_t const number = ++state_->last_number;
+        std::uint64_t const number = given != 0 ? given : ++state_->last_number;
         state_->open_numbers.insert(number);
         ++state_->open;
         l.unlock();
@@ -725,13 +736,17 @@ namespace agents {
         std::size_t answered = 0;
         bool killed = false;
 
+        // A question has the same number on every hub, see hub_options
+        hub_options numbered = options;
+        numbered.numbered = questions.size();
+
         // One round for each hub: until all questions have an answer
         while (answered != questions.size())
         {
             hpx::id_type const where = options.started.start(false).target;
             ++result.hubs;
             model const m = make_model(where);
-            hub const h = create_hub(m, options, where);
+            hub const h = create_hub(m, numbered, where);
 
             // The questions without an answer, and their futures
             std::vector<std::size_t> asked;
@@ -741,7 +756,7 @@ namespace agents {
                 if (!outcomes[i])
                 {
                     asked.push_back(i);
-                    answers.push_back(h.ask(questions[i], kind));
+                    answers.push_back(h.ask(questions[i], kind, {}, i + 1));
                 }
             }
 

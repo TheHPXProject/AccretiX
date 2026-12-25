@@ -47,6 +47,12 @@ namespace agents {
         bool replace_gone = false;      // start a new locality for each one
                                         // that is gone
 
+        // Questions numbered by whoever asks them, 1 to numbered (see
+        // hub::ask); the hub numbers the others after them. A conversation
+        // keeps its number on every hub that is asked it: the model's caches
+        // and the KV store know a conversation by its number.
+        std::uint64_t numbered = 0;
+
         // How long the hub waits for one step of an agent. A step includes
         // the model's answer, which takes long with a real model. If the
         // agent's locality is lost, the call may not end before supervision
@@ -115,8 +121,8 @@ namespace agents {
             ~hub();
 
             // see the client below
-            hpx::future<outcome> ask(
-                std::string question, agent_kind kind, question_key key);
+            hpx::future<outcome> ask(std::string question, agent_kind kind,
+                question_key key, std::uint64_t number);
             void finish();
 
             HPX_DEFINE_COMPONENT_ACTION(hub, ask)
@@ -159,15 +165,19 @@ namespace agents {
         //              instead of asking it once more. It forgets the key when
         //              the question of the owner has ended. A key is ignored if
         //              the hub has no open question with the owner's number.
+        // \param number the conversation's number, 1 to options.numbered, if
+        //              whoever asks numbers its questions. 0: the hub numbers
+        //              it. The future holds an error for a number outside that
+        //              range, or one of an open question.
         //
         // The question is answered also if the returned future is dropped. The
         // future holds an error if finish() was called before, or if the hub
         // has no agent of the kind, or in another version.
         hpx::future<outcome> ask(std::string question, agent_kind kind = {},
-            question_key key = {}) const
+            question_key key = {}, std::uint64_t number = 0) const
         {
             return hpx::async<server::hub::ask_action>(this->get_id(),
-                std::move(question), std::move(kind), std::move(key));
+                std::move(question), std::move(kind), std::move(key), number);
         }
 
         // The hub takes no more questions. The returned future becomes ready
@@ -234,7 +244,9 @@ namespace agents {
     // If that locality is lost, locality 0 starts a new one, with a new model
     // and hub, and asks the questions that have no answer yet again. Their
     // work starts over: the agents of the lost hub are released (until 21a3,
-    // where the new hub goes on with them).
+    // where the new hub goes on with them). A question's number is its index
+    // plus 1 on every hub, so that a new model finds its conversation in the
+    // KV store.
     //
     // \param make_model     creates the model on the given locality
     // \param options        options.started has to refer to the started
