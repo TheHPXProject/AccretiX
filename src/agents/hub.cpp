@@ -224,29 +224,7 @@ namespace agents {
                 std::move(step), "agents::do_step", options.step_timeout);
         }
 
-        // What all agents share while they run
-        struct shared_state
-        {
-            // the steps of all agents so far, for kill_every and leave_every
-            std::atomic<std::size_t> steps{0};
-
-            // Work that goes on next to the agents: localities that leave,
-            // and new ones that take the place of those that are gone. The
-            // hub waits for it before it ends.
-            hpx::mutex mtx;
-            std::vector<hpx::future<void>> background;
-
-            void run_in_background(hpx::future<void> f)
-            {
-                std::lock_guard<hpx::mutex> l(mtx);
-
-                // A hub can run for a long time, so forget what has ended. Not
-                // the errors, the hub reports them when it ends.
-                std::erase_if(background,
-                    [](hpx::future<void> const& b) { return b.has_value(); });
-                background.push_back(std::move(f));
-            }
-        };
+        using detail::shared_state;
 
         // Starts a new locality once the given one is gone, if the options
         // ask for it
@@ -488,54 +466,16 @@ namespace agents {
         }
     }    // namespace
 
-    // What a hub consists of
-    struct server::hub::state
+    server::hub::state::state(
+        agents::model const& m, hub_options const& options)
+      : m(m)
+      , options(options)
+      , storage(hpx::new_<hpx::components::component_storage>(hpx::named_target(
+            hpx::find_root_locality(), hpx::find_root_locality())))
+      , places(static_cast<std::ptrdiff_t>(options.agents))
+      , last_number(options.numbered)
     {
-        state(agents::model const& m, hub_options const& options)
-          : m(m)
-          , options(options)
-          , storage(
-                hpx::new_<hpx::components::component_storage>(hpx::named_target(
-                    hpx::find_root_locality(), hpx::find_root_locality())))
-          , places(static_cast<std::ptrdiff_t>(options.agents))
-          , last_number(options.numbered)
-        {
-        }
-
-        agents::model const m;
-        hub_options const options;
-
-        // Where parked agents are kept. It is created like every component
-        // (its id is managed on locality 0, see named_target), and lives on
-        // locality 0 as well, so that parked agents outlive the hub's
-        // locality; it only holds their bytes, and runs no code of them.
-        // (A storage is created with hpx::new_: given the id of a locality,
-        // its client constructor doesn't create one anymore.)
-        hpx::components::component_storage const storage;
-
-        shared_state shared;
-
-        // limits how many agents exist at the same time
-        hpx::counting_semaphore_var<> places;
-
-        // The questions that aren't answered yet, and whether there can be
-        // new ones
-        hpx::mutex mtx;
-        hpx::condition_variable all_answered;
-        std::size_t open = 0;
-        bool finished = false;
-
-        // Guarded by mtx as well: the numbers of the open questions, the
-        // numbered ones given so far, the last number the hub gave (after
-        // options.numbered), and the answers to the questions of
-        // coordinators, by key
-        std::set<std::uint64_t> open_numbers;
-        std::set<std::uint64_t> used_numbers;
-        std::uint64_t last_number = 0;
-        std::map<std::pair<std::uint64_t, std::string>,
-            hpx::shared_future<outcome>>
-            keyed;
-    };
+    }
 
     server::hub::hub() = default;
 
@@ -545,11 +485,18 @@ namespace agents {
     }
 
     server::hub::hub(agents::model const& m, hub_options const& options)
-      : state_(std::make_shared<state>(m, options))
+      : state_(m, options)
     {
     }
 
-    server::hub::~hub() = default;
+    // The threads of the questions use the hub: wait until they have ended,
+    // as finish() does. What runs in the background isn't waited for.
+    server::hub::~hub()
+    {
+        std::unique_lock<hpx::mutex> l(state_.mtx);
+        state_.finished = true;
+        state_.all_answered.wait(l, [&]() { return state_.open == 0; });
+    }
 
     hpx::future<outcome> server::hub::ask(std::string question, agent_kind kind,
         question_key key, std::uint64_t const given)
@@ -570,8 +517,8 @@ namespace agents {
             }
         }
 
-        std::unique_lock<hpx::mutex> l(state_->mtx);
-        if (state_->finished)
+        std::unique_lock<hpx::mutex> l(state_.mtx);
+        if (state_.finished)
         {
             l.unlock();
             HPX_THROW_EXCEPTION(hpx::error::invalid_status,
@@ -579,8 +526,8 @@ namespace agents {
         }
         // A numbered conversation is asked once on each hub: the model's
         // caches and the KV store know it by its number
-        if (given > state_->options.numbered ||
-            (given != 0 && state_->used_numbers.contains(given)))
+        if (given > state_.options.numbered ||
+            (given != 0 && state_.used_numbers.contains(given)))
         {
             l.unlock();
             HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
@@ -597,15 +544,14 @@ namespace agents {
 
         // The same question of the same coordinator: the same answer
         bool const keyed =
-            key.owner != 0 && state_->open_numbers.contains(key.owner);
+            key.owner != 0 && state_.open_numbers.contains(key.owner);
         hpx::promise<outcome> promise;
         hpx::shared_future<outcome> answer;
         std::pair<std::uint64_t, std::string> k;
         if (keyed)
         {
             k = std::make_pair(key.owner, std::move(key.name));
-            if (auto const it = state_->keyed.find(k);
-                it != state_->keyed.end())
+            if (auto const it = state_.keyed.find(k); it != state_.keyed.end())
             {
                 answer = it->second;
                 l.unlock();
@@ -618,7 +564,7 @@ namespace agents {
         // a refusal of the question: a coordinator that asks it reports it
         // to its model, and the hub doesn't do the step again.
         if (given == 0 &&
-            state_->last_number == std::numeric_limits<std::uint64_t>::max())
+            state_.last_number == std::numeric_limits<std::uint64_t>::max())
         {
             l.unlock();
             HPX_THROW_EXCEPTION(hpx::error::version_unknown,
@@ -629,19 +575,21 @@ namespace agents {
             // Stands for the answer until the thread for it exists, which is
             // created without the lock
             answer = promise.get_future().share();
-            state_->keyed.emplace(std::move(k), answer);
+            state_.keyed.emplace(std::move(k), answer);
         }
 
-        std::uint64_t const number = given != 0 ? given : ++state_->last_number;
+        std::uint64_t const number = given != 0 ? given : ++state_.last_number;
         if (given != 0)
-            state_->used_numbers.insert(given);
-        state_->open_numbers.insert(number);
-        ++state_->open;
+            state_.used_numbers.insert(given);
+        state_.open_numbers.insert(number);
+        ++state_.open;
         l.unlock();
 
         // Counts the question as answered, whatever happens to it: also if the
         // agent fails, or if no thread can be created for it. The keys of the
         // questions it has asked are forgotten then.
+        // The last the thread of the question does with the hub: finish()
+        // and the destructor wait for it.
         auto answered = [number](state* s) {
             std::lock_guard<hpx::mutex> l(s->mtx);
             s->open_numbers.erase(number);
@@ -650,21 +598,21 @@ namespace agents {
             if (--s->open == 0)
                 s->all_answered.notify_all();
         };
-        std::unique_ptr<state, decltype(answered)> open(state_.get(), answered);
+        std::unique_ptr<state, decltype(answered)> open(&state_, answered);
 
         // For the agents, so that coordinators can ask this hub. Unmanaged:
         // agents don't keep it alive, and it outlives them (see finish()).
         hpx::future<outcome> f = hpx::async(
-            [s = state_, open = std::move(open), question = std::move(question),
+            [this, open = std::move(open), question = std::move(question),
                 kind = std::move(kind), number,
                 hub = this->get_unmanaged_id()]() mutable {
                 // The future owns this function as long as somebody holds
-                // it. So take these out of it: they have to end with the
-                // answer.
-                std::shared_ptr<state> const self = std::move(s);
+                // it. So take this out of it: the question counts as
+                // answered once the answer is there.
                 auto const answered_at_end = std::move(open);
-                return answer_question(question, kind, number, self->m, hub,
-                    self->storage, self->options, self->shared, self->places);
+                return answer_question(question, kind, number, state_.m, hub,
+                    state_.storage, state_.options, state_.shared,
+                    state_.places);
             });
         if (!keyed)
             return f;
@@ -686,17 +634,17 @@ namespace agents {
     void server::hub::finish()
     {
         {
-            std::unique_lock<hpx::mutex> l(state_->mtx);
-            state_->finished = true;
-            state_->all_answered.wait(l, [&]() { return state_->open == 0; });
+            std::unique_lock<hpx::mutex> l(state_.mtx);
+            state_.finished = true;
+            state_.all_answered.wait(l, [&]() { return state_.open == 0; });
         }
 
         // The agents are done, so localities that leave have no agents left and
         // can go. No agent adds anything here any more.
         std::vector<hpx::future<void>> background;
         {
-            std::lock_guard<hpx::mutex> l(state_->shared.mtx);
-            background = std::exchange(state_->shared.background, {});
+            std::lock_guard<hpx::mutex> l(state_.shared.mtx);
+            background = std::exchange(state_.shared.background, {});
         }
         hpx::wait_all(background);
         for (auto& f : background)

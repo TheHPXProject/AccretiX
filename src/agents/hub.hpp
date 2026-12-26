@@ -14,6 +14,7 @@
 #pragma once
 
 #include <hpx/hpx.hpp>
+#include <hpx/include/component_storage.hpp>
 #include <hpx/serialization/chrono.hpp>
 
 #include "agents/conversation.hpp"
@@ -21,11 +22,15 @@
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,6 +105,33 @@ namespace agents {
         std::string name;
     };
 
+    namespace detail {
+
+        // What all agents of a hub share while they run
+        struct shared_state
+        {
+            // the steps of all agents so far, for kill_every and leave_every
+            std::atomic<std::size_t> steps{0};
+
+            // Work that goes on next to the agents: localities that leave,
+            // and new ones that take the place of those that are gone. The
+            // hub waits for it before it ends.
+            hpx::mutex mtx;
+            std::vector<hpx::future<void>> background;
+
+            void run_in_background(hpx::future<void> f)
+            {
+                std::lock_guard<hpx::mutex> l(mtx);
+
+                // A hub can run for a long time, so forget what has ended. Not
+                // the errors, the hub reports them when it ends.
+                std::erase_if(background,
+                    [](hpx::future<void> const& b) { return b.has_value(); });
+                background.push_back(std::move(f));
+            }
+        };
+    }    // namespace detail
+
     namespace server {
 
         // Answers questions as long as it exists. For each one it creates an
@@ -117,7 +149,8 @@ namespace agents {
             hub();    // refers to nothing, only needed by HPX
             hub(agents::model const& m, hub_options const& options);
 
-            // Doesn't wait for anything, call finish() before
+            // Waits until the questions are answered, as finish() does, but
+            // not for what runs in the background: call finish() before
             ~hub();
 
             // see the client below
@@ -129,11 +162,51 @@ namespace agents {
             HPX_DEFINE_COMPONENT_ACTION(hub, finish)
 
         private:
-            struct state;
+            // What a hub consists of. The threads that answer the questions
+            // use it until the question counts as answered, which finish()
+            // and the destructor wait for.
+            struct state
+            {
+                state() = default;    // for hub(), creates no storage
+                state(agents::model const& m, hub_options const& options);
 
-            // The threads that answer the questions own it as well, so it is
-            // still there when the last one of them ends
-            std::shared_ptr<state> state_;
+                agents::model const m;
+                hub_options const options;
+
+                // Where parked agents are kept. It is created like every
+                // component (its id is managed on locality 0, see
+                // named_target), and lives on locality 0 as well, so that
+                // parked agents outlive the hub's locality; it only holds
+                // their bytes, and runs no code of them. (A storage is
+                // created with hpx::new_: given the id of a locality, its
+                // client constructor doesn't create one anymore.)
+                hpx::components::component_storage const storage;
+
+                detail::shared_state shared;
+
+                // limits how many agents exist at the same time
+                hpx::counting_semaphore_var<> places{0};
+
+                // The questions that aren't answered yet, and whether there
+                // can be new ones
+                hpx::mutex mtx;
+                hpx::condition_variable all_answered;
+                std::size_t open = 0;
+                bool finished = false;
+
+                // Guarded by mtx as well: the numbers of the open questions,
+                // the numbered ones given so far, the last number the hub
+                // gave (after options.numbered), and the answers to the
+                // questions of coordinators, by key
+                std::set<std::uint64_t> open_numbers;
+                std::set<std::uint64_t> used_numbers;
+                std::uint64_t last_number = 0;
+                std::map<std::pair<std::uint64_t, std::string>,
+                    hpx::shared_future<outcome>>
+                    keyed;
+            };
+
+            state state_;
         };
     }    // namespace server
 

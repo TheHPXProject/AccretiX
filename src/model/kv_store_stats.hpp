@@ -30,9 +30,7 @@ namespace agents {
         template <typename Archive>
         void serialize(Archive& ar, unsigned)
         {
-            // clang-format off
             ar & sessions & parts & payload_bytes & added & refused & owner;
-            // clang-format on
         }
     };
 
