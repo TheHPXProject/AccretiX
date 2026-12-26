@@ -79,24 +79,26 @@ AccretiX itself is one repository; most of what it stands on lives in seven othe
 
 Four of the eight stages are done and three are in progress; more cards haven't started.
 
-|  | stage | state | what it means |
-| --- | --- | --- | --- |
-| 1 | hub, agents, tools and a scripted model, on one machine | Done | 30 of 30 answers on 1, 2 and 4 localities, with agents moved, parked and lost; the same output in every run |
-| 2 | the HPX engine of llama.cpp with a small model, as a component | Done | [AccretiX#1](https://github.com/TheHPXProject/AccretiX/pull/1): [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF) (Q8\_0) 30 of 30 in 380 s, [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) 22 of 30. With [`GGML_HPX`](https://github.com/TheHPXProject/llama.cpp/blob/e22f268b0edf1edcdfda3617d6a50f1db0780c5b/ggml/CMakeLists.txt#L251) ([AccretiX#6](https://github.com/TheHPXProject/AccretiX/pull/6)) six questions take 85 to 90 s instead of 173 to 197 s |
-| 3 | localities that start, join, leave and are killed, on the card | Done | [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3): 42 of 42 runs right on the card (host and four nodes). Of the 18 HPX problems it found, 15 have fixes merged in HPX master; for three the study names no merged fix (5.2). Open: the same with Tensix cores ([step 7f](https://github.com/TheHPXProject/AccretiX/issues/19)) |
-| 4a | the tools' kernels on the Tensix cores | Done | [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3), [#5](https://github.com/TheHPXProject/AccretiX/pull/5): rod and plate, chosen per call, bit-exact on both sides, 30 of 30 on every node of the card |
-| 4b | the model's matrix products on the Tensix cores | In progress | TT-NN's matrix product replayed from the nodes, bit-exact. The ggml backend has started on the branch [`ggml-tensix`](https://github.com/TheHPXProject/llama.cpp/tree/ggml-tensix) of llama.cpp. Its only engine so far emulates the card on the host's CPU, so nothing runs on the card yet; it passes llama.cpp's operation tests and the HPX engine's smoke tests with the CPU's tokens |
-| 5 | several kinds of agents | In progress | rod, plate, router and coordinator done ([AccretiX#5](https://github.com/TheHPXProject/AccretiX/pull/5), [#7](https://github.com/TheHPXProject/AccretiX/pull/7)); the N-body agent is missing |
-| 6 | a long-running AccretiX behind an MCP server, surviving the loss of any locality | In progress | the hub on a locality of its own and steps through supervision ([AccretiX#8](https://github.com/TheHPXProject/AccretiX/pull/8)); conversation store and the MCP server are missing, the KV backup is wired to the model ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17), [AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)), its checkpoints are missing |
-| 7 | more cards in one program | Not started | waits for the second card |
+|  | stage | state | what it means | sections |
+| --- | --- | --- | --- | --- |
+| <a id="stage-1"></a>1 | hub, agents, tools and a scripted model, on one machine | Done | 30 of 30 answers on 1, 2 and 4 localities, with agents moved, parked and lost; the same output in every run | [5.1](#51-the-agent-system-hub-agents-coordinator-router) |
+| <a id="stage-2"></a>2 | the HPX engine of llama.cpp with a small model, as a component | Done | [AccretiX#1](https://github.com/TheHPXProject/AccretiX/pull/1): [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF) (Q8\_0) 30 of 30 in 380 s, [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) 22 of 30. With [`GGML_HPX`](https://github.com/TheHPXProject/llama.cpp/blob/e22f268b0edf1edcdfda3617d6a50f1db0780c5b/ggml/CMakeLists.txt#L251) ([AccretiX#6](https://github.com/TheHPXProject/AccretiX/pull/6)) six questions take 85 to 90 s instead of 173 to 197 s | [5.5](#55-the-language-model) |
+| <a id="stage-3"></a>3 | localities that start, join, leave and are killed, on the card | Done | [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3): 42 of 42 runs right on the card (host and four nodes). Of the 18 HPX problems it found, 15 have fixes merged in HPX master; for three the study names no merged fix (5.2). Open: the same with Tensix cores ([step 7f](https://github.com/TheHPXProject/AccretiX/issues/19)) | [5.2](#52-localities-that-come-and-go), [5.10](#510-communication-the-network-on-chip-parcelport-host-and-card), [5.11](#511-the-card-platform) |
+| <a id="stage-4a"></a>4a | the tools' kernels on the Tensix cores | Done | [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3), [#5](https://github.com/TheHPXProject/AccretiX/pull/5): rod and plate, chosen per call, bit-exact on both sides, 30 of 30 on every node of the card | [5.7](#57-the-tools-kernels-on-the-tensix-cores), [5.8](#58-the-datapar-backend-for-the-tensix-cores) |
+| <a id="stage-4b"></a>4b | the model's matrix products on the Tensix cores | In progress | TT-NN's matrix product replayed from the nodes, bit-exact. The ggml backend has started on the branch [`ggml-tensix`](https://github.com/TheHPXProject/llama.cpp/tree/ggml-tensix) of llama.cpp. Its only engine so far emulates the card on the host's CPU, so nothing runs on the card yet; it passes llama.cpp's operation tests and the HPX engine's smoke tests with the CPU's tokens | [5.6](#56-the-models-matrix-products-on-the-tensix-cores) |
+| <a id="stage-5"></a>5 | several kinds of agents | In progress | rod, plate, router and coordinator done ([AccretiX#5](https://github.com/TheHPXProject/AccretiX/pull/5), [#7](https://github.com/TheHPXProject/AccretiX/pull/7)); the N-body agent is missing | [5.1](#51-the-agent-system-hub-agents-coordinator-router), [5.9](#59-simulations-rod-plate-and-the-missing-third-one) |
+| <a id="stage-6"></a>6 | a long-running AccretiX behind an MCP server, surviving the loss of any locality | In progress | the hub on a locality of its own and steps through supervision ([AccretiX#8](https://github.com/TheHPXProject/AccretiX/pull/8)); conversation store and the MCP server are missing, the KV backup is wired to the model ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17), [AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)), its checkpoints are missing | [5.2](#52-localities-that-come-and-go), [5.3](#53-keeping-state-conversation-store-component-storage-kv-backup), [5.4](#54-the-mcp-server) |
+| <a id="stage-7"></a>7 | more cards in one program | Not started | waits for the second card | [5.12](#512-more-cards) |
 
-“Step N” in the rest of this document is the number a piece of work had in the planning; each open step links to its [issue](https://github.com/TheHPXProject/AccretiX/issues), each finished one to the pull request that did it. The “hub steps” were the rework of the hub for stage 3, all merged through [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3) and [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11).
+“Step N” in the rest of this document is the number a piece of work had in the planning; each open step links to its [issue](https://github.com/TheHPXProject/AccretiX/issues), each finished one to the pull request that did it. The last column links each stage to the workstreams of section 5 that carry it, and each workstream names its stages. The “hub steps” were the rework of the hub for stage 3, all merged through [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3) and [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11).
 
 ## 5. The workstreams in detail
 
 Twelve workstreams, each with what is done, what is missing, where to start, and what it depends on.
 
 ### 5.1 The agent system: hub, agents, coordinator, router
+
+*Stages [1](#stage-1) and [5](#stage-5) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 **Done**
 
@@ -134,6 +136,8 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 
 ### 5.2 Localities that come and go
 
+*Stages [3](#stage-3) and [6](#stage-6) of the [table in section 4](#4-where-it-stands-the-stages).*
+
 **Done**
 
 - [`src/agents/localities.cpp`](https://github.com/TheHPXProject/AccretiX/blob/main/src/agents/localities.cpp) starts localities while the program runs (`--start-localities`, on this machine or over ssh with `--hosts`) and adds them to HPX's supervision. It notices when they are gone, lets them leave (`--leave-every`), kills them for tests (`--kill-every`) and replaces them (`--replace-gone`). Agents on a lost locality continue elsewhere from their last step.
@@ -164,6 +168,8 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 - [`hpx.enable_fault_tolerance`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/libs/core/runtime_configuration/src/runtime_configuration.cpp#L206) has to stay off: with it, messages to an unreachable locality stay queued and supervision doesn't notice the loss. Whether that can change is open.
 
 ### 5.3 Keeping state: conversation store, component storage, KV backup
+
+*Stage [6](#stage-6) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 **Done**
 
@@ -210,6 +216,8 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 
 ### 5.4 The MCP server
 
+*Stage [6](#stage-6) of the [table in section 4](#4-where-it-stands-the-stages).*
+
 Nothing is built yet; the maintainer called it “very important” (2026-12-21).
 
 | step | what | state |
@@ -224,6 +232,8 @@ Agreed already: the server runs outside AccretiX, so it stays reachable when Acc
 **Where to start:** [step 21b](https://github.com/TheHPXProject/AccretiX/issues/23) is self-contained. It is a small program that speaks MCP over stdio and forwards each question to the hub's [`ask`](https://github.com/TheHPXProject/AccretiX/blob/6c89d27c0c1a94778d463fafc44aba87b5b7ba5d/src/agents/hub.hpp#L149), and it can be developed on a laptop with the scripted model.
 
 ### 5.5 The language model
+
+*Stage [2](#stage-2) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 **Done**
 
@@ -244,6 +254,8 @@ Agreed already: the server runs outside AccretiX, so it stays reachable when Acc
 - The model on a node of the card, against 0.48 tokens/s ([step 13](https://github.com/TheHPXProject/AccretiX/issues/30)), and its locality killed ([step 15](https://github.com/TheHPXProject/AccretiX/issues/22)).
 
 ### 5.6 The model's matrix products on the Tensix cores
+
+*Stage [4b](#stage-4b) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 The way chosen: tt-metal runs on a node of the card, and HPX there launches kernels that were compiled on the host. Concretely, tt-metal records command lists, and the library [`tt_metal_replay`](https://github.com/TheHPXProject/tt-metal/tree/hpx/v0.85.0-rc1/tt_metal/replay) in the [tt-metal fork](https://github.com/TheHPXProject/tt-metal) (branch [`hpx/v0.85.0-rc1`](https://github.com/TheHPXProject/tt-metal/tree/hpx/v0.85.0-rc1)) replays them on the card. HPX's [`async_tensix`](https://github.com/TheHPXProject/hpx-blackhole-modules/tree/main/libs/core/async_tensix) provides its device memory access over the network-on-chip ([hpx-blackhole-modules#13](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/13), merged).
 
@@ -269,6 +281,8 @@ Also open: opening the device from the card (today the host opens it and hands t
 
 ### 5.7 The tools' kernels on the Tensix cores
 
+*Stage [4a](#stage-4a) of the [table in section 4](#4-where-it-stands-the-stages).*
+
 **Done** (steps 0 to 7e, all merged)
 
 - A pool of Tensix cores per locality. An agent takes a core with its first call and gives it back when it moves, is parked or ends. Each core is locked with a file (`flock`), which Linux releases when a locality is killed.
@@ -285,6 +299,8 @@ Also open: opening the device from the card (today the host opens it and hands t
 - The rod and plate kernels on the vector unit, through the datapar backend instead of the scalar processor.
 
 ### 5.8 The datapar backend for the Tensix cores
+
+*Stage [4a](#stage-4a) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 HPX's parallel algorithms with [`par_simd.on`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/libs/core/executors/include/hpx/executors/datapar/execution_policy.hpp#L400)`(`[`tensix_executor`](https://github.com/TheHPXProject/hpx-blackhole-modules/blob/e4c0740ce2db2d5f27e88f7aeb37579c68693552/libs/core/async_tensix/include/hpx/async_tensix/tensix_executor.hpp#L202)`)` and [`par.on`](https://docs.hpx.dev/latest/html/libs/core/executors/api/execution_policy_hpx_execution_par.html)`(`[`tensix_executor`](https://github.com/TheHPXProject/hpx-blackhole-modules/blob/e4c0740ce2db2d5f27e88f7aeb37579c68693552/libs/core/async_tensix/include/hpx/async_tensix/tensix_executor.hpp#L202)`)` run their chunks on Tensix cores, on 32x32 tiles in the vector unit ([hpx-blackhole-modules#21](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/21) and the pull requests after it).
 
@@ -309,6 +325,8 @@ HPX's parallel algorithms with [`par_simd.on`](https://github.com/TheHPXProject/
 
 ### 5.9 Simulations: rod, plate, and the missing third one
 
+*Stage [5](#stage-5) of the [table in section 4](#4-where-it-stands-the-stages).*
+
 - **Rod** ([`src/tools/simulation.hpp`](https://github.com/TheHPXProject/AccretiX/blob/main/src/tools/simulation.hpp)): 21 points, 2000 steps, 30 questions in [`questions/heat.txt`](https://github.com/TheHPXProject/AccretiX/blob/main/questions/heat.txt) (read, difference, when).
 - **Plate** ([`src/tools/plate.hpp`](https://github.com/TheHPXProject/AccretiX/blob/main/src/tools/plate.hpp)): up to 128x128 points, 10000 steps, 24 questions in [`questions/plate.txt`](https://github.com/TheHPXProject/AccretiX/blob/main/questions/plate.txt); Qwen3-4B answers 24 of 24.
 - **Mixed and both:** [`questions/mixed.txt`](https://github.com/TheHPXProject/AccretiX/blob/main/questions/mixed.txt) tests routing, [`questions/both.txt`](https://github.com/TheHPXProject/AccretiX/blob/main/questions/both.txt) the coordinator.
@@ -317,6 +335,8 @@ HPX's parallel algorithms with [`par_simd.on`](https://github.com/TheHPXProject/
 A new kind of agent is a well-contained contribution: a kernel, its tools, a definition, questions with computed answers, and tests.
 
 ### 5.10 Communication: the network-on-chip parcelport, host and card
+
+*Stage [3](#stage-3) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 **Done**
 
@@ -336,11 +356,15 @@ A new kind of agent is a well-contained contribution: a kernel, its tools, a def
 
 ### 5.11 The card platform
 
+*Stage [3](#stage-3) of the [table in section 4](#4-where-it-stands-the-stages).*
+
 **Done:** Linux (tt-bh-linux, Debian 13) on all four nodes; the host in their network; HPX cross-compiled for riscv64 (GCC 14.2 with a sysroot from a node) and built natively on Rostam's RISC-V nodes; the [`bh_nodes`](https://github.com/TheHPXProject/blackhole-card-setup/blob/main/driver/bh_nodes.c) kernel module, so programs on the nodes need no root for the parcelport; HPX's RVV datapar backend, up to 29 times faster than scalar code. The setup is in [blackhole-card-setup](https://github.com/TheHPXProject/blackhole-card-setup).
 
 **Open:** proposing the tt-bh-linux patches upstream; cache sizes in the device tree; trying newer firmware; longer runs; the unit tests of the algorithms and distributed modules on the card. Programs that use the Tensix cores through `/dev/mem` still run as root.
 
 ### 5.12 More cards
+
+*Stage [7](#stage-7) of the [table in section 4](#4-where-it-stands-the-stages).*
 
 This waits for the second card (maintainer, 2026-12-22). Planned is a second path in the parcelport over tt-metal's Ethernet fabric between cards. Checks come first: write order across the link, whether the X280 nodes reach the Ethernet cores, whether the fabric firmware coexists with Linux and the Tensix work, and speed.
 
