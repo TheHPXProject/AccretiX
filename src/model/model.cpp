@@ -27,6 +27,7 @@
 HPX_REGISTER_COMPONENT(
     hpx::components::component<agents::server::model>, agents_model)
 HPX_REGISTER_ACTION(agents::server::model::ask_action, agents_model_ask_action)
+HPX_REGISTER_ACTION(agents::server::model::end_action, agents_model_end_action)
 HPX_REGISTER_ACTION(agents::server::model::get_requests_action,
     agents_model_get_requests_action)
 
@@ -158,12 +159,13 @@ namespace agents {
             [[maybe_unused]] bool const grammar,
             [[maybe_unused]] bool const sessions,
             [[maybe_unused]] std::size_t const kept,
-            [[maybe_unused]] std::string const& prefix_stats)
+            [[maybe_unused]] std::string const& prefix_stats,
+            [[maybe_unused]] hpx::id_type const& kv_store)
           : places_(static_cast<std::ptrdiff_t>(places))
         {
 #if defined(ACCRETIX_HAVE_LLAMA)
-            language_model_ = std::make_shared<language_model>(
-                path, places, threads, grammar, sessions, kept, prefix_stats);
+            language_model_ = std::make_shared<language_model>(path, places,
+                threads, grammar, sessions, kept, prefix_stats, kv_store);
 #else
             throw std::runtime_error(
                 "this program is built without llama.cpp, see "
@@ -188,6 +190,14 @@ namespace agents {
             if (think_time_.count() != 0)
                 hpx::this_thread::sleep_for(think_time_);
             return choose_next_call(c);
+        }
+
+        void model::end([[maybe_unused]] conversation const& c)
+        {
+#if defined(ACCRETIX_HAVE_LLAMA)
+            if (language_model_)
+                language_model_->end(c);
+#endif
         }
 
         std::size_t model::get_requests() const

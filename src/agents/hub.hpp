@@ -14,6 +14,7 @@
 #pragma once
 
 #include <hpx/hpx.hpp>
+#include <hpx/include/component_storage.hpp>
 #include <hpx/serialization/chrono.hpp>
 
 #include "agents/conversation.hpp"
@@ -21,11 +22,15 @@
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +51,12 @@ namespace agents {
                                         // started locality leaves
         bool replace_gone = false;      // start a new locality for each one
                                         // that is gone
+
+        // Questions numbered by whoever asks them, 1 to numbered (see
+        // hub::ask); the hub numbers the others after them. A conversation
+        // keeps its number on every hub that is asked it: the model's caches
+        // and the KV store know a conversation by its number.
+        std::uint64_t numbered = 0;
 
         // How long the hub waits for one step of an agent. A step includes
         // the model's answer, which takes long with a real model. If the
@@ -94,6 +105,33 @@ namespace agents {
         std::string name;
     };
 
+    namespace detail {
+
+        // What all agents of a hub share while they run
+        struct shared_state
+        {
+            // the steps of all agents so far, for kill_every and leave_every
+            std::atomic<std::size_t> steps{0};
+
+            // Work that goes on next to the agents: localities that leave,
+            // and new ones that take the place of those that are gone. The
+            // hub waits for it before it ends.
+            hpx::mutex mtx;
+            std::vector<hpx::future<void>> background;
+
+            void run_in_background(hpx::future<void> f)
+            {
+                std::lock_guard<hpx::mutex> l(mtx);
+
+                // A hub can run for a long time, so forget what has ended. Not
+                // the errors, the hub reports them when it ends.
+                std::erase_if(background,
+                    [](hpx::future<void> const& b) { return b.has_value(); });
+                background.push_back(std::move(f));
+            }
+        };
+    }    // namespace detail
+
     namespace server {
 
         // Answers questions as long as it exists. For each one it creates an
@@ -111,23 +149,64 @@ namespace agents {
             hub();    // refers to nothing, only needed by HPX
             hub(agents::model const& m, hub_options const& options);
 
-            // Doesn't wait for anything, call finish() before
+            // Waits until the questions are answered, as finish() does, but
+            // not for what runs in the background: call finish() before
             ~hub();
 
             // see the client below
-            hpx::future<outcome> ask(
-                std::string question, agent_kind kind, question_key key);
+            hpx::future<outcome> ask(std::string question, agent_kind kind,
+                question_key key, std::uint64_t number);
             void finish();
 
             HPX_DEFINE_COMPONENT_ACTION(hub, ask)
             HPX_DEFINE_COMPONENT_ACTION(hub, finish)
 
         private:
-            struct state;
+            // What a hub consists of. The threads that answer the questions
+            // use it until the question counts as answered, which finish()
+            // and the destructor wait for.
+            struct state
+            {
+                state() = default;    // for hub(), creates no storage
+                state(agents::model const& m, hub_options const& options);
 
-            // The threads that answer the questions own it as well, so it is
-            // still there when the last one of them ends
-            std::shared_ptr<state> state_;
+                agents::model const m;
+                hub_options const options;
+
+                // Where parked agents are kept. It is created like every
+                // component (its id is managed on locality 0, see
+                // named_target), and lives on locality 0 as well, so that
+                // parked agents outlive the hub's locality; it only holds
+                // their bytes, and runs no code of them. (A storage is
+                // created with hpx::new_: given the id of a locality, its
+                // client constructor doesn't create one anymore.)
+                hpx::components::component_storage const storage;
+
+                detail::shared_state shared;
+
+                // limits how many agents exist at the same time
+                hpx::counting_semaphore_var<> places{0};
+
+                // The questions that aren't answered yet, and whether there
+                // can be new ones
+                hpx::mutex mtx;
+                hpx::condition_variable all_answered;
+                std::size_t open = 0;
+                bool finished = false;
+
+                // Guarded by mtx as well: the numbers of the open questions,
+                // the numbered ones given so far, the last number the hub
+                // gave (after options.numbered), and the answers to the
+                // questions of coordinators, by key
+                std::set<std::uint64_t> open_numbers;
+                std::set<std::uint64_t> used_numbers;
+                std::uint64_t last_number = 0;
+                std::map<std::pair<std::uint64_t, std::string>,
+                    hpx::shared_future<outcome>>
+                    keyed;
+            };
+
+            state state_;
         };
     }    // namespace server
 
@@ -159,15 +238,21 @@ namespace agents {
         //              instead of asking it once more. It forgets the key when
         //              the question of the owner has ended. A key is ignored if
         //              the hub has no open question with the owner's number.
+        // \param number the conversation's number, 1 to options.numbered, if
+        //              whoever asks numbers its questions. 0: the hub numbers
+        //              it. The future holds an error for a number outside that
+        //              range, or one given before (a numbered conversation is
+        //              asked once on each hub), and if the hub has to number
+        //              a new question but has no number left.
         //
         // The question is answered also if the returned future is dropped. The
         // future holds an error if finish() was called before, or if the hub
         // has no agent of the kind, or in another version.
         hpx::future<outcome> ask(std::string question, agent_kind kind = {},
-            question_key key = {}) const
+            question_key key = {}, std::uint64_t number = 0) const
         {
             return hpx::async<server::hub::ask_action>(this->get_id(),
-                std::move(question), std::move(kind), std::move(key));
+                std::move(question), std::move(kind), std::move(key), number);
         }
 
         // The hub takes no more questions. The returned future becomes ready
@@ -181,16 +266,20 @@ namespace agents {
     };
 
     // Whether the hub has refused a question (hub::ask) because it has no
-    // agents of its kind, or has them in another version. That error belongs
-    // to the question, not to an agent: a coordinator reports it as the result
-    // of its tool, and the hub doesn't do the step again. The refusal has an
-    // error code of its own, hpx::error::version_unknown, which HPX itself
-    // doesn't throw, and which survives the way to another locality.
+    // agents of its kind, has them in another version, or has no number left
+    // for it. That error belongs to the question, not to an agent: a
+    // coordinator reports it as the result of its tool, and the hub doesn't do
+    // the step again. The refusal has an error code of its own,
+    // hpx::error::version_unknown, which HPX itself doesn't throw, and which
+    // survives the way to another locality.
     ACCRETIX_EXPORT bool is_refused_question(hpx::exception const& e);
 
     // Creates a hub on the given locality, with its id managed on locality 0.
     // The started localities of the options have to exist until the hub has
-    // finished.
+    // finished. A model with a KV store serves one hub: its store knows a
+    // conversation by kind, number and question, without the hub, and
+    // refuses the parts of a conversation another hub has ended (until the
+    // next model claims it).
     hub create_hub(model const& m, hub_options const& options,
         hpx::id_type const& where = hpx::find_here());
 
@@ -234,7 +323,9 @@ namespace agents {
     // If that locality is lost, locality 0 starts a new one, with a new model
     // and hub, and asks the questions that have no answer yet again. Their
     // work starts over: the agents of the lost hub are released (until 21a3,
-    // where the new hub goes on with them).
+    // where the new hub goes on with them). A question's number is its index
+    // plus 1 on every hub, so that a new model finds its conversation in the
+    // KV store.
     //
     // \param make_model     creates the model on the given locality
     // \param options        options.started has to refer to the started

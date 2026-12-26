@@ -14,12 +14,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 HPX_REGISTER_COMPONENT(
     hpx::components::component<agents::server::kv_store>, agents_kv_store)
+HPX_REGISTER_ACTION(
+    agents::server::kv_store::claim_action, agents_kv_store_claim_action)
 HPX_REGISTER_ACTION(
     agents::server::kv_store::add_part_action, agents_kv_store_add_part_action)
 HPX_REGISTER_ACTION(
@@ -35,11 +38,39 @@ namespace agents {
 
     namespace server {
 
-        session_parts_store::added kv_store::add_part(session_part part)
+        void kv_store::check_owner(
+            std::uint64_t const owner, char const* const what) const
+        {
+            if (owner == 0 || owner != owner_)
+            {
+                throw std::runtime_error(hpx::util::format(
+                    "the KV store refuses {} of owner epoch {}: its owner "
+                    "epoch is {}",
+                    what, owner, owner_));
+            }
+        }
+
+        std::uint64_t kv_store::claim()
+        {
+            std::lock_guard<hpx::mutex> l(mtx_);
+            ended_.clear();
+            return ++owner_;
+        }
+
+        session_parts_store::added kv_store::add_part(
+            session_part part, std::uint64_t const owner)
         {
             std::lock_guard<hpx::mutex> l(mtx_);
             try
             {
+                check_owner(owner, "a part");
+                if (ended_.contains(part.header.session_id))
+                {
+                    throw std::runtime_error(hpx::util::format(
+                        "the KV store refuses a part of {}: the session was "
+                        "erased",
+                        part.header.session_id));
+                }
                 session_parts_store::added const a =
                     store_.add(std::move(part));
                 ++added_;
@@ -64,9 +95,11 @@ namespace agents {
             return store_.end(session_id);
         }
 
-        void kv_store::erase(std::string session_id)
+        void kv_store::erase(std::string session_id, std::uint64_t const owner)
         {
             std::lock_guard<hpx::mutex> l(mtx_);
+            check_owner(owner, "an erasure");
+            ended_.insert(session_id);    // may throw: before the erasure
             store_.erase(session_id);
         }
 
@@ -79,6 +112,7 @@ namespace agents {
             s.payload_bytes = store_.payload_bytes();
             s.added = added_;
             s.refused = refused_;
+            s.owner = owner_;
             return s;
         }
     }    // namespace server
@@ -87,5 +121,15 @@ namespace agents {
     {
         return hpx::new_<server::kv_store>(
             hpx::named_target(where, hpx::find_root_locality()));
+    }
+
+    hpx::id_type create_kv_store_id(hpx::id_type const& where)
+    {
+        return create_kv_store(where).get_id();
+    }
+
+    kv_store_stats get_kv_store_stats(hpx::id_type const& store)
+    {
+        return kv_store(store).stats().get();
     }
 }    // namespace agents

@@ -19,6 +19,10 @@
 #include "agents/localities.hpp"
 #include "model/model.hpp"
 
+#if defined(ACCRETIX_HAVE_LLAMA)
+#include "model/kv_store_stats.hpp"
+#endif
+
 #if defined(ACCRETIX_HAVE_TENSIX)
 #include "tensix/kernel_statistics.hpp"
 #include "tensix/setup.hpp"
@@ -207,6 +211,28 @@ int hpx_main(hpx::program_options::variables_map& vm)
         return 1;
     }
 
+    // The KV store keeps the caches of the language model's conversations,
+    // so it needs that model with sessions
+    bool const use_kv_store = vm["model-kv-store"].as<bool>();
+    if (use_kv_store &&
+        (vm["model-file"].as<std::string>().empty() ||
+            !vm["model-sessions"].as<bool>()))
+    {
+        std::printf("--model-kv-store needs --model-file and "
+                    "--model-sessions\n");
+        hpx::finalize();
+        return 1;
+    }
+#if !defined(ACCRETIX_HAVE_LLAMA)
+    if (use_kv_store)
+    {
+        std::printf("--model-kv-store needs a build with "
+                    "ACCRETIX_WITH_LLAMA\n");
+        hpx::finalize();
+        return 1;
+    }
+#endif
+
     agents::hub_options options;
     options.agents = vm["agents"].as<std::size_t>();
     options.move_every = vm["move-every"].as<std::size_t>();
@@ -278,6 +304,16 @@ int hpx_main(hpx::program_options::variables_map& vm)
         static_cast<std::size_t>(vm["model-kept"].as<int>()) :
         agents_count > places ? agents_count - places :
                                 0;
+    // The KV store (AccretiX-study, chapter 04) gets a part of a
+    // conversation's cache after each of its steps. It is created once, here
+    // on locality 0, so that a model created again (with a new hub, or after
+    // its locality was lost) restores the open conversations from it.
+    hpx::id_type kv_store_id;
+#if defined(ACCRETIX_HAVE_LLAMA)
+    if (use_kv_store)
+        kv_store_id = agents::create_kv_store_id(hpx::find_here());
+#endif
+
     auto const make_model = [&](hpx::id_type const& where) {
         auto const place = hpx::named_target(where, hpx::find_root_locality());
         return model_file.empty() ?
@@ -286,7 +322,7 @@ int hpx_main(hpx::program_options::variables_map& vm)
             hpx::new_<agents::model>(place, model_file, places,
                 vm["model-threads"].as<int>(), vm["model-grammar"].as<bool>(),
                 vm["model-sessions"].as<bool>(), model_kept,
-                vm["model-prefix-stats"].as<std::string>());
+                vm["model-prefix-stats"].as<std::string>(), kv_store_id);
     };
 
     std::vector<std::string> questions;
@@ -380,6 +416,18 @@ int hpx_main(hpx::program_options::variables_map& vm)
         std::printf("hubs started: %zu, agents of lost hubs released: %zu\n",
             hubs, released);
     }
+#if defined(ACCRETIX_HAVE_LLAMA)
+    if (kv_store_id)
+    {
+        agents::kv_store_stats const k =
+            agents::get_kv_store_stats(kv_store_id);
+        std::printf("KV store: %zu conversations, %zu parts, %.1f MiB, %zu "
+                    "parts added, %zu refused, owner epoch %llu\n",
+            k.sessions, k.parts,
+            static_cast<double>(k.payload_bytes) / (1024.0 * 1024.0), k.added,
+            k.refused, static_cast<unsigned long long>(k.owner));
+    }
+#endif
 
     // Locality 0 holds the references to all agents (see agent_names). Once
     // the hubs have finished, none may be left, otherwise agents live on.
@@ -464,6 +512,10 @@ int main(int argc, char* argv[])
          "the places, with sessions; -1: one for each agent beyond the "
          "places. Each costs the memory of a place's cache; places and kept "
          "ones are at most 256")
+        ("model-kv-store", value<bool>()->default_value(false),
+         "whether the language model sends a part of each conversation's "
+         "cache to the KV store after each step, and a model created again "
+         "restores the conversations from it; needs --model-sessions")
         ("model-prefix-stats", value<std::string>()->default_value(""),
          "a file for a measurement of the prefill that sessions save: one "
          "line for each request, with what it shares with the previous "

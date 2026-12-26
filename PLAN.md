@@ -40,7 +40,7 @@ The target is one HPX program over the x86 host and the card's four RISC-V nodes
 
 ![One HPX program spans the x86 host and the RISC-V cluster on the card](docs/accretix-architecture.svg)
 
-The MCP server, the card-to-card link and more cards are planned, not built. The KV store has its component (5.3), which nothing uses yet. Host and card can talk over PCIe through the blackhole parcelport since [hpx-blackhole-modules#40](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/40) (2026-12-25), and a real application (HPX's `1d_stencil_8`) runs over it on the host and all four nodes, twice as fast as over TCP; but AccretiX's runs still use TCP, through the card's virtual network, between host and nodes and among the nodes: the network-on-chip parcelport (5.10) doesn't take localities that come and go yet.
+The MCP server, the card-to-card link and more cards are planned, not built. The model sends its KV cache to the KV store behind `--model-kv-store` (5.3), and the model of a hub that replaces a lost one imports the conversations from it. Host and card can talk over PCIe through the blackhole parcelport since [hpx-blackhole-modules#40](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/40) (2026-12-25), and a real application (HPX's `1d_stencil_8`) runs over it on the host and all four nodes, twice as fast as over TCP; but AccretiX's runs still use TCP, through the card's virtual network, between host and nodes and among the nodes: the network-on-chip parcelport (5.10) doesn't take localities that come and go yet.
 
 | part | what it does | where it runs | state |
 | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ The MCP server, the card-to-card link and more cards are planned, not built. The
 | hub | takes questions, creates agents, places them, keeps their conversations, re-creates lost ones | its own locality, restarted elsewhere if lost | works; on a locality of its own in [AccretiX#8](https://github.com/TheHPXProject/AccretiX/pull/8) |
 | language model | serves all agents in one batch, in the HPX engine of llama.cpp | host today; the card later, with its matrix products on Tensix cores | works on the host; too slow on the X280 cores (0.48 tokens/s) |
 | simulation kernels | the arithmetic of the tools | X280 or Tensix cores, chosen per call | rod and plate work, also on the card |
-| session backup (KV store) | keeps a copy of the model's KV cache, so sessions resume without recomputation | host | the store component ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)), not used by the model yet |
+| session backup (KV store) | keeps a copy of the model's KV cache, so sessions resume without recomputation | host | the store component ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)), used by the model behind `--model-kv-store` ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)) |
 | conversation store | keeps every conversation on another locality, so work resumes after any failure | host | missing (the hub keeps them today) |
 | MCP server | takes questions from other programs, starts AccretiX instances, replaces a failed one | host, outside AccretiX | missing |
 
@@ -87,7 +87,7 @@ Four of the eight stages are done and three are in progress; more cards haven't 
 | 4a | the tools' kernels on the Tensix cores | Done | [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3), [#5](https://github.com/TheHPXProject/AccretiX/pull/5): rod and plate, chosen per call, bit-exact on both sides, 30 of 30 on every node of the card |
 | 4b | the model's matrix products on the Tensix cores | In progress | TT-NN's matrix product replayed from the nodes, bit-exact. The ggml backend has started on the branch [`ggml-tensix`](https://github.com/TheHPXProject/llama.cpp/tree/ggml-tensix) of llama.cpp. Its only engine so far emulates the card on the host's CPU, so nothing runs on the card yet; it passes llama.cpp's operation tests and the HPX engine's smoke tests with the CPU's tokens |
 | 5 | several kinds of agents | In progress | rod, plate, router and coordinator done ([AccretiX#5](https://github.com/TheHPXProject/AccretiX/pull/5), [#7](https://github.com/TheHPXProject/AccretiX/pull/7)); the N-body agent is missing |
-| 6 | a long-running AccretiX behind an MCP server, surviving the loss of any locality | In progress | the hub on a locality of its own and steps through supervision ([AccretiX#8](https://github.com/TheHPXProject/AccretiX/pull/8)); conversation store and the MCP server are missing, the KV backup has its store ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)) but isn't wired to the model |
+| 6 | a long-running AccretiX behind an MCP server, surviving the loss of any locality | In progress | the hub on a locality of its own and steps through supervision ([AccretiX#8](https://github.com/TheHPXProject/AccretiX/pull/8)); conversation store and the MCP server are missing, the KV backup is wired to the model ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17), [AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)), its checkpoints are missing |
 | 7 | more cards in one program | Not started | waits for the second card |
 
 “Step N” in the rest of this document is the number a piece of work had in the planning; each open step links to its [issue](https://github.com/TheHPXProject/AccretiX/issues), each finished one to the pull request that did it. The “hub steps” were the rework of the hub for stage 3, all merged through [AccretiX#3](https://github.com/TheHPXProject/AccretiX/pull/3) and [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11).
@@ -180,13 +180,19 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
     - `session_part_head`, for cutting a session back ([llama.cpp#9](https://github.com/TheHPXProject/llama.cpp/pull/9)).
   - Done in AccretiX ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)): `session_parts_store` and the migratable `kv_store` component around it, with actions.
     - A part from the session's end is appended. One from inside it, whose prefix hash matches, cuts the session back first, so a trimmed history fits. One from 0 starts the session over. Anything else is refused and the engine sends the session again from 0.
-    - The store is built with `ACCRETIX_WITH_LLAMA`, with no option of its own; using it will be a run-time switch, off by default and refused without `--model-sessions` (decided 2026-12-24).
+    - The store is built with `ACCRETIX_WITH_LLAMA`, with no option of its own; using it is a run-time switch, off by default and refused without `--model-sessions` (decided 2026-12-24).
+  - Done in AccretiX ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)): the model uses the store behind `--model-kv-store`.
+    - main creates one store on locality 0. Each model instance claims it and gets an owner epoch: the store refuses parts and erases of an earlier one, and an erase fences the conversation until the next claim.
+    - `part_sink` sends every part to the store. Before the first request of a conversation it doesn't know, the model imports the store's parts of it; on the final answer it erases the conversation.
+    - A question keeps its conversation number on every hub (its index, `hub_options::numbered`), so the model of a hub that replaces a lost one finds the conversations in the store. With the hub killed after 10 answers, the new model imported 9 and 4 conversations in two runs, all 30 answers right, the store empty at the end.
+    - A part is serialized field by field, its payload as it is: HPX sends an array above its zero-copy threshold from where it is, after serialization, and places one it receives after deserialization.
   - Missing:
-    - the model sending to the store (the switch, `part_sink` set to `add_part`);
-    - owner epochs, so the store tells a trim or restart from a stale retry, and `erase` fences the writers;
-    - the restore path (`parts`, then `engine::import_parts`);
+    - the engine reporting evictions, and the model restoring an evicted conversation from the store, or prefilling it again, whichever is faster (decided 2026-12-24);
     - checkpoints of the store;
-    - measurements with AccretiX's workload, then step 15.
+    - measurements with AccretiX's workload (what the store costs per turn, restores against prefills, the zeroing of a received part's payload), then step 15;
+    - why a run whose hub is killed takes 670 to 1450 s against about 230 s without, with or without the store;
+    - the hub ends a conversation (erases its parts) once it has the outcome, before locality 0 has received it: if the hub's locality is lost in between, the question is asked again and its new model prefills instead of restoring (the answers stay right);
+    - stable numbers for the questions of coordinators: the hub numbers them in the order they reach it, so after a lost hub such a conversation can get another number, and its parts are neither restored nor erased.
   - Measured with InferX's approach:
     - resuming takes 0.04 of the recomputation (1.4 s against 39.2 s);
     - about 144 KiB per token, so a turn of 80 tokens is 12 MB and pauses decoding for 3 to 5 ms;
@@ -251,7 +257,7 @@ The way chosen: tt-metal runs on a node of the card, and HPX there launches kern
 | [11](https://github.com/TheHPXProject/AccretiX/issues/28) | the model's share in the pool of Tensix cores, reset after a death |
 | [12](https://github.com/TheHPXProject/AccretiX/issues/29) (started) | the ggml backend in llama.cpp's [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine): buffers in card memory, the weight layout, whole graph splits; it has to take [`FLASH_ATTN_EXT`](https://github.com/TheHPXProject/llama.cpp/blob/e22f268b0edf1edcdfda3617d6a50f1db0780c5b/ggml/include/ggml.h#L402). Started on [`ggml-tensix`](https://github.com/TheHPXProject/llama.cpp/tree/ggml-tensix), with an engine that emulates the card on the host's CPU and takes every operation of a Qwen3 step, `FLASH_ATTN_EXT` included. Next is the replay engine behind the same interface |
 | [13](https://github.com/TheHPXProject/AccretiX/issues/30) | the model component on a node, against 0.48 tokens/s |
-| [14](https://github.com/TheHPXProject/AccretiX/issues/22), [15](https://github.com/TheHPXProject/AccretiX/issues/22) | the KV backup, and killing the model's locality (5.3). Started: the engine's parts (llama.cpp#7 to #9), the store component ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)) |
+| [14](https://github.com/TheHPXProject/AccretiX/issues/22), [15](https://github.com/TheHPXProject/AccretiX/issues/22) | the KV backup, and killing the model's locality (5.3). Started: the engine's parts (llama.cpp#7 to #10), the store component ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)), the model using it ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)) |
 
 Also open: opening the device from the card (today the host opens it and hands the queue over); checking that tt-metal on riscv64 and on x86 compute the same cache keys; a UMD transport for the L2CPU windows, as a contribution to tt-umd; tt-metal in CI with a nightly job. Kernels from [tt-llama.cpp](https://github.com/tenstorrent/tt-llama.cpp) (MIT) can be taken over, but its backend drives the card from the host and doesn't fit as it is.
 

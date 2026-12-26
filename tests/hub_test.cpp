@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -187,6 +188,61 @@ namespace {
         hub.finish().get();
     }
 
+    // Questions numbered by whoever asks keep their numbers; the hub numbers
+    // the others after them
+    void test_numbered()
+    {
+        agents::hub_options options;
+        options.numbered = 3;
+        agents::model const m = new_model(20000);    // 20 ms for each request
+        agents::hub const hub = agents::create_hub(m, options);
+        agents::agent_kind const kind = agents::rod_definition().kind();
+
+        // A search with many steps, open once its agent has asked the model
+        // (as the owner in test_keys)
+        hpx::future<agents::outcome> third = hub.ask(rod +
+                "After how many steps does the middle reach 20 "
+                "degrees?",
+            kind, {}, 3);
+        while (m.get_requests() == 0)
+            hpx::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+        // The number of an open question, or not one of the numbered ones
+        HPX_TEST_THROW(hub.ask(question, kind, {}, 3).get(), hpx::exception);
+        HPX_TEST_THROW(hub.ask(question, kind, {}, 4).get(), hpx::exception);
+
+        agents::outcome const unnumbered = hub.ask(question, kind).get();
+        HPX_TEST(is_right(unnumbered));
+        HPX_TEST_EQ(unnumbered.history.number, std::uint64_t(4));
+
+        agents::outcome const t = third.get();
+        HPX_TEST(t.history.is_done());
+        HPX_TEST_EQ(t.history.number, std::uint64_t(3));
+
+        // A numbered conversation is asked once on each hub, also once it
+        // has ended
+        HPX_TEST_THROW(hub.ask(question, kind, {}, 3).get(), hpx::exception);
+        HPX_TEST_EQ(hub.ask(question, kind, {}, 1).get().history.number,
+            std::uint64_t(1));
+
+        hub.finish().get();
+
+        // All numbers are numbered ones: none is left for the hub
+        agents::hub_options all;
+        all.numbered = std::numeric_limits<std::uint64_t>::max();
+        agents::hub const full = agents::create_hub(m, all);
+        try
+        {
+            full.ask(question, kind).get();
+            HPX_TEST(false);
+        }
+        catch (hpx::exception const& e)
+        {
+            HPX_TEST(agents::is_refused_question(e));
+        }
+        full.finish().get();
+    }
+
     // A kind that the hub doesn't know is an error of the one who asks
     void test_wrong_kind()
     {
@@ -233,6 +289,7 @@ int main()
     test_kinds();
     test_finish();
     test_keys();
+    test_numbered();
     test_wrong_kind();
     test_destroyed();
     test_remote();

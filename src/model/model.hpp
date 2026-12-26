@@ -70,9 +70,16 @@ namespace agents {
             //                 beyond the places
             // \param prefix_stats  a file for the measurement of the prefill
             //                 that sessions save; empty: none
+            // \param kv_store the KV store (kv_store.hpp) that gets a part
+            //                 of each conversation's cache after each step
+            //                 (a model with a store serves one hub, see
+            //                 create_hub) and restores the conversations
+            //                 this model doesn't know; invalid: none. Needs
+            //                 sessions.
             model(std::string const& path, std::size_t places, int threads,
                 bool grammar, bool sessions, std::size_t kept,
-                std::string const& prefix_stats);
+                std::string const& prefix_stats,
+                hpx::id_type const& kv_store = hpx::invalid_id);
 
             ~model();
 
@@ -81,10 +88,16 @@ namespace agents {
             // and uses no core.
             tool_call ask(conversation const& c);
 
+            // The conversation has its outcome, the hub won't ask for it
+            // again: the language model's KV store forgets it. Nothing for
+            // the script.
+            void end(conversation const& c);
+
             // how many requests it has answered so far
             std::size_t get_requests() const;
 
             HPX_DEFINE_COMPONENT_ACTION(model, ask)
+            HPX_DEFINE_COMPONENT_ACTION(model, end)
             HPX_DEFINE_COMPONENT_ACTION(model, get_requests)
 
         private:
@@ -115,6 +128,10 @@ namespace agents {
         {
             return hpx::async<server::model::ask_action>(this->get_id(), c);
         }
+        hpx::future<void> end(conversation const& c) const
+        {
+            return hpx::async<server::model::end_action>(this->get_id(), c);
+        }
         std::size_t get_requests() const
         {
             return hpx::async<server::model::get_requests_action>(
@@ -126,5 +143,7 @@ namespace agents {
 
 HPX_REGISTER_ACTION_DECLARATION(
     agents::server::model::ask_action, agents_model_ask_action)
+HPX_REGISTER_ACTION_DECLARATION(
+    agents::server::model::end_action, agents_model_end_action)
 HPX_REGISTER_ACTION_DECLARATION(agents::server::model::get_requests_action,
     agents_model_get_requests_action)

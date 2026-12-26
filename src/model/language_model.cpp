@@ -6,7 +6,9 @@
 
 #include <hpx/hpx.hpp>
 
+#include "model/kv_store.hpp"
 #include "model/language_model.hpp"
+#include "model/session_parts_store.hpp"
 
 #include "agents/definition.hpp"
 #include "agents/router.hpp"
@@ -35,6 +37,7 @@
 #include <optional>
 #include <ranges>
 #include <regex>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -544,6 +547,20 @@ namespace agents {
             std::vector<llama_token> const& prompt,
             request_result const& result);
 
+        // With a KV store: the store, this model's owner epoch there, the
+        // conversations this model's engine has seen (asked or imported),
+        // each with its import, which a request of it waits for, and how many
+        // it imported
+        std::optional<kv_store> store;
+        std::uint64_t owner = 0;
+        hpx::mutex known_mutex;
+        std::map<std::string, hpx::shared_future<void>> known;
+        std::atomic<std::size_t> imported{0};
+        std::atomic<std::size_t> imported_tokens{0};
+        std::atomic<std::size_t> import_failed{0};
+
+        void restore(std::string const& key);
+
         ~impl()
         {
             if (prefix_stats != nullptr)
@@ -556,6 +573,13 @@ namespace agents {
                     running.wait();
                 decoder.reset();
             }
+            if (store)
+            {
+                std::printf("language model: %zu conversations imported from "
+                            "the KV store (%zu tokens), %zu imports failed\n",
+                    imported.load(), imported_tokens.load(),
+                    import_failed.load());
+            }
             if (context != nullptr)
                 llama_free(context);
             if (model != nullptr)
@@ -566,7 +590,7 @@ namespace agents {
     language_model::language_model(std::string const& path,
         std::size_t const places, int const threads, bool const grammar,
         bool const sessions, std::size_t const kept,
-        std::string const& prefix_stats)
+        std::string const& prefix_stats, hpx::id_type const& kv_store_id)
       : impl_(std::make_unique<impl>())
       , use_grammar_(grammar)
       , use_sessions_(sessions)
@@ -657,6 +681,29 @@ namespace agents {
         options.preload.waiting_queue = &no_waiting_requests;
         options.gate_test.cancel_after = -1;
         options.gate_test.max_decode_iters = 0;
+
+        // After each step, the engine sends what the step added to a
+        // conversation's cache to the store, with this model's owner epoch.
+        // A part the store refuses makes the engine send the conversation
+        // from its beginning the next time.
+        if (kv_store_id)
+        {
+            if (!sessions)
+            {
+                throw std::invalid_argument(
+                    "the KV store needs the sessions of the language model");
+            }
+            impl_->store.emplace(kv_store_id);
+            impl_->owner = impl_->store->claim().get();
+            options.lib.part_sink = [store = *impl_->store,
+                                        owner = impl_->owner](
+                                        session_part part) {
+                return store.add_part(std::move(part), owner)
+                    .then([](hpx::future<session_parts_store::added>&& f) {
+                        f.get();
+                    });
+            };
+        }
 
         impl_->decoder.emplace(std::move(options));
         impl_->running = hpx::async([this] { impl_->decoder->run(); });
@@ -805,6 +852,48 @@ namespace agents {
         }
     }    // namespace
 
+    // Imports a conversation from the KV store before this model's first
+    // request of it, if the store has parts of it: a model before this one
+    // had the conversation. One that fails to import is prefilled, as
+    // without the store.
+    void language_model::impl::restore(std::string const& key)
+    {
+        // A request of a conversation whose import is under way waits for it
+        // (an agent that replaced one that was given up)
+        hpx::promise<void> imported_here;
+        {
+            std::unique_lock<hpx::mutex> lock(known_mutex);
+            auto const [it, first] = known.try_emplace(key);
+            if (!first)
+            {
+                hpx::shared_future<void> const pending = it->second;
+                lock.unlock();
+                pending.wait();
+                return;
+            }
+            it->second = imported_here.get_future().share();
+        }
+        auto const done = hpx::experimental::scope_exit(
+            [&imported_here]() { imported_here.set_value(); });
+        try
+        {
+            std::vector<session_part> parts = store->parts(key).get();
+            if (parts.empty())
+                return;
+            std::uint32_t const tokens = parts.back().header.to;
+            decoder->import_parts(key, std::move(parts)).get();
+            ++imported;
+            imported_tokens += tokens;
+        }
+        catch (std::exception const& e)
+        {
+            ++import_failed;
+            std::fprintf(stderr,
+                "language model: can't import %s from the KV store: %s\n",
+                key.c_str(), e.what());
+        }
+    }
+
     tool_call language_model::next_call(conversation const& c)
     {
         definition const& d = get_definition(c.kind);
@@ -834,6 +923,9 @@ namespace agents {
 
         common_chat_session session(
             impl_->templates.get(), impl_->vocab, inputs);
+
+        if (keep && impl_->store)
+            impl_->restore(key);
 
         submit_request request;
         request.request_id = impl_->next_request++;
@@ -891,12 +983,11 @@ namespace agents {
         // text, the model sees calls without results, and takes the one
         // result for all (it answered with the first of two temperatures
         // it had asked for at once).
+        // An answer that run_tool accepts ends the agent: one number.
+        bool const answers = keep && call.name == "answer" &&
+            call.arguments.size() == 1 && std::isfinite(call.arguments[0]);
         if (keep)
         {
-            // An answer that run_tool accepts ends the agent: one number.
-            bool const answers = call.name == "answer" &&
-                call.arguments.size() == 1 && std::isfinite(call.arguments[0]);
-
             std::lock_guard<hpx::mutex> lock(impl_->replies_mutex);
             if (answers)
             {
@@ -913,6 +1004,14 @@ namespace agents {
                     calls <= 1 ? reply.text : std::string(), call};
             }
         }
+
         return call;
+    }
+
+    void language_model::end(conversation const& c)
+    {
+        if (!use_sessions_ || c.kind.name == router_name || !impl_->store)
+            return;
+        impl_->store->erase(conversation_key(c), impl_->owner).get();
     }
 }    // namespace agents
