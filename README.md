@@ -100,6 +100,8 @@ ctest --test-dir build --output-on-failure
 
 The kinds of agents are plugins of HPX, loaded when the program starts: the rod, the plate and their coordinator are in the plugin library `accretix_heat`. The build puts the program into `build/bin`, the libraries into `build/lib` and the plugins into `build/lib/hpx`, where HPX looks for plugins next to the program (`../lib/hpx` from its directory). A copy of the program has to keep this layout: `bin/accretix`, `lib/libaccretix_*.so` and `lib/hpx/libhpx_accretix_*.so`.
 
+For the card's nodes, build everything with the vector extension of their X280 cores, `-march=rv64gcv`: HPX with the modules of hpx-blackhole-modules, and AccretiX, in every build type. Put it into the toolchain file for the nodes (`CMAKE_C_FLAGS_INIT`, `CMAKE_CXX_FLAGS_INIT`) or into `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS` of each build. `parcelport_blackhole` copies with vector instructions when the compiler uses the extension, and with 8-byte stores otherwise, which makes it much slower (its configuration warns then). Code built with `-march=rv64gcv` doesn't run on riscv64 cores without the vector extension (RVV 1.0); QEMU's user mode (8.2 and later) runs it.
+
 ### With a language model
 
 The language model runs in the HPX engine of llama.cpp, in the branch [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) of TheHPXProject/llama.cpp (tested at `b0a8e947af`, see [Reproducing](#reproducing)). llama.cpp is then built as a part of the demonstrator:
@@ -140,6 +142,7 @@ sfpi exists only for x86_64, so a build for the card's nodes takes the programs 
 
 ```bash
 cmake -S . -B build-nodes -DCMAKE_BUILD_TYPE=Release -DHPX_DIR=<HPX for riscv64>/lib/cmake/HPX \
+    -DCMAKE_CXX_FLAGS=-march=rv64gcv \
     -DACCRETIX_WITH_TENSIX=ON -DHPX_TENSIX_PROGRAM_DIR=<x86_64 build>/tensix_programs
 ```
 
