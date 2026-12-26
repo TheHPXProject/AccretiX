@@ -61,11 +61,22 @@ namespace agents {
         // \param prefix_stats  a file for a measurement of the prefill that
         //                 sessions save, one line for each request; empty:
         //                 none
+        // \param kv_unified whether all conversations share one cache, in
+        //                 which each can grow as long as there are free
+        //                 cells, instead of a stream of kv_cells / sequences
+        //                 cells for each sequence. A request whose prompt
+        //                 and reply don't fit next to the others makes the
+        //                 engine evict conversations that don't decode,
+        //                 least recently used first; with the KV store each
+        //                 goes there first and its next request imports it.
+        // \param kv_cells the cells of the cache in all; 0: 4096 for each
+        //                 sequence, places + kept
         // \param kv_store the KV store, see above; invalid: none. Needs
         //                 sessions.
         language_model(std::string const& path, std::size_t places, int threads,
             bool grammar = false, bool sessions = true, std::size_t kept = 0,
-            std::string const& prefix_stats = {},
+            std::string const& prefix_stats = {}, bool kv_unified = false,
+            std::size_t kv_cells = 0,
             hpx::id_type const& kv_store = hpx::invalid_id);
 
         // stops the engine, and frees the model

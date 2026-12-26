@@ -548,9 +548,9 @@ namespace agents {
             request_result const& result);
 
         // With a KV store: the store, this model's owner epoch there, the
-        // conversations this model's engine has seen (asked or imported),
-        // each with its import, which a request of it waits for, and how many
-        // it imported
+        // conversations this model's engine has seen (asked or imported) and
+        // still holds, each with its import, which a request of it waits for,
+        // how many it imported, and how many the engine evicted
         std::optional<kv_store> store;
         std::uint64_t owner = 0;
         hpx::mutex known_mutex;
@@ -558,8 +558,10 @@ namespace agents {
         std::atomic<std::size_t> imported{0};
         std::atomic<std::size_t> imported_tokens{0};
         std::atomic<std::size_t> import_failed{0};
+        std::atomic<std::size_t> evicted{0};
 
         void restore(std::string const& key);
+        void forget(std::string const& key);
 
         ~impl()
         {
@@ -576,9 +578,10 @@ namespace agents {
             if (store)
             {
                 std::printf("language model: %zu conversations imported from "
-                            "the KV store (%zu tokens), %zu imports failed\n",
+                            "the KV store (%zu tokens), %zu imports failed, "
+                            "%zu conversations evicted to it\n",
                     imported.load(), imported_tokens.load(),
-                    import_failed.load());
+                    import_failed.load(), evicted.load());
             }
             if (context != nullptr)
                 llama_free(context);
@@ -590,7 +593,8 @@ namespace agents {
     language_model::language_model(std::string const& path,
         std::size_t const places, int const threads, bool const grammar,
         bool const sessions, std::size_t const kept,
-        std::string const& prefix_stats, hpx::id_type const& kv_store_id)
+        std::string const& prefix_stats, bool const kv_unified,
+        std::size_t const kv_cells, hpx::id_type const& kv_store_id)
       : impl_(std::make_unique<impl>())
       , use_grammar_(grammar)
       , use_sessions_(sessions)
@@ -623,9 +627,19 @@ namespace agents {
             places + (std::min) (kept, max_sequences - places));
         constexpr std::int32_t tokens_per_place = 4096;
 
+        // The cache has a stream of n_ctx / n_seq_max cells for each
+        // sequence, or, unified, one stream of n_ctx cells that all
+        // sequences share. Either is allocated as a whole here.
+        if (kv_cells > std::numeric_limits<std::uint32_t>::max())
+        {
+            throw std::invalid_argument(hpx::util::format(
+                "the language model's cache can't have {} cells", kv_cells));
+        }
         llama_context_params params = llama_context_default_params();
-        params.n_ctx =
+        params.n_ctx = kv_cells != 0 ?
+            static_cast<std::uint32_t>(kv_cells) :
             static_cast<std::uint32_t>(n_sequences * tokens_per_place);
+        params.kv_unified = kv_unified;
         params.n_batch =
             static_cast<std::uint32_t>(n_places * tokens_per_place);
         params.n_seq_max = static_cast<std::uint32_t>(n_sequences);
@@ -702,6 +716,17 @@ namespace agents {
                     .then([](hpx::future<session_parts_store::added>&& f) {
                         f.get();
                     });
+            };
+
+            // A conversation the engine evicts for room in its cache, and
+            // that the store then holds whole, is imported from there by
+            // its next request; one the store doesn't hold is prefilled.
+            // The engine's run waits for these calls, before the decoder
+            // goes.
+            options.lib.evict_sink = [impl = impl_.get()](
+                                         std::string key, bool const stored) {
+                if (stored)
+                    impl->forget(key);
             };
         }
 
@@ -885,12 +910,33 @@ namespace agents {
             ++imported;
             imported_tokens += tokens;
         }
+        catch (session_exists_error const&)
+        {
+            // The engine has the conversation's cache again: a request
+            // came between its eviction and the report of it.
+        }
         catch (std::exception const& e)
         {
             ++import_failed;
             std::fprintf(stderr,
                 "language model: can't import %s from the KV store: %s\n",
                 key.c_str(), e.what());
+        }
+    }
+
+    // A conversation the engine evicted: its next request imports it from
+    // the store. One whose import is under way stays: the import brings it
+    // back. A request that came between the eviction and this report finds
+    // the conversation in the engine, and the import finds it there too;
+    // one evicted again before its request is prefilled.
+    void language_model::impl::forget(std::string const& key)
+    {
+        ++evicted;
+        std::lock_guard<hpx::mutex> lock(known_mutex);
+        if (auto const it = known.find(key);
+            it != known.end() && it->second.is_ready())
+        {
+            known.erase(it);
         }
     }
 

@@ -160,12 +160,15 @@ namespace agents {
             [[maybe_unused]] bool const sessions,
             [[maybe_unused]] std::size_t const kept,
             [[maybe_unused]] std::string const& prefix_stats,
+            [[maybe_unused]] bool const kv_unified,
+            [[maybe_unused]] std::size_t const kv_cells,
             [[maybe_unused]] hpx::id_type const& kv_store)
           : places_(static_cast<std::ptrdiff_t>(places))
         {
 #if defined(ACCRETIX_HAVE_LLAMA)
             language_model_ = std::make_shared<language_model>(path, places,
-                threads, grammar, sessions, kept, prefix_stats, kv_store);
+                threads, grammar, sessions, kept, prefix_stats, kv_unified,
+                kv_cells, kv_store);
 #else
             throw std::runtime_error(
                 "this program is built without llama.cpp, see "
