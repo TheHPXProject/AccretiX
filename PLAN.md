@@ -318,7 +318,7 @@ HPX's parallel algorithms with [`par_simd.on`](https://github.com/TheHPXProject/
 
 **Missing**
 
-- [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html): HPX hands them to the executor as lambdas; named chunk functions in HPX are the maintainer's decision.
+- [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html) through `par_simd.on(tensix_executor)`: the Tensix kernels exist (`datapar/find.hpp`, `datapar/minmax.hpp`, `datapar/mismatch.hpp` in `tensix_algorithms`), and since [hpx#8886](https://github.com/TheHPXProject/hpx/pull/8886) (merged 2026-12-22) HPX hands their chunks to the executor as named function objects (`find_iteration` and the like) instead of lambdas. Missing is the executor recognizing those types, as it recognizes `count_iteration` or `transform_iteration`.
 - Data outside L1 (staging from DRAM, phase 6, not started).
 - Fusion of several loops, and element types besides `float`.
 - Starting the cores in parallel: about 3 µs per core one after the other today, so more than 8 cores lose on small sizes.
@@ -392,7 +392,7 @@ Open follow-up issues from stage 3, all 2.2.0: [#8762](https://github.com/TheHPX
 
 ### 6.2 Merged
 
-The HPX pull requests that AccretiX, its studies or its stages needed or found, merged into HPX master (62 of them, dates in US Central time). Unless marked, they are on milestone 2.1.0.
+The HPX pull requests that AccretiX, its studies or its stages needed or found, merged into HPX master (63 of them, dates in US Central time). Unless marked, they are on milestone 2.1.0.
 
 **Localities that come and go, and supervision (stage 3)**
 
@@ -472,6 +472,7 @@ The HPX pull requests that AccretiX, its studies or its stages needed or found, 
 | [#8828](https://github.com/TheHPXProject/hpx/pull/8828) | Datapar backends: shared trait defaults, one namespace per backend, backend tags and capabilities, policies carry a backend | 2026-12-22 |
 | [#8884](https://github.com/TheHPXProject/hpx/pull/8884) | Add benchmark_datapar_algorithms, a driver that other executors can use | 2026-12-22 |
 | [#8890](https://github.com/TheHPXProject/hpx/pull/8890) | hpx_tune: areas added from outside the tool | 2026-12-22 |
+| [#8886](https://github.com/TheHPXProject/hpx/pull/8886) | Name the chunk functions of the algorithms | 2026-12-22 |
 | [#8894](https://github.com/TheHPXProject/hpx/pull/8894) | Executor kinds outside the core library register their chunking defaults | 2026-12-22 |
 
 **The card, building and the runtime (5.11)**
@@ -501,7 +502,7 @@ Good first contributions, roughly by size:
 - The MCP server over stdio ([step 21b](https://github.com/TheHPXProject/AccretiX/issues/23), 5.4).
 - The conversation store ([step 21a3](https://github.com/TheHPXProject/AccretiX/issues/20), 5.3).
 - A new kind of agent: the N-body agent, or one for a simulation of your own (5.9).
-- [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html) on the Tensix cores, once the named chunk functions are decided (5.8).
+- [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html) on the Tensix cores through `par_simd.on(tensix_executor)`: the executor recognizing the named chunk functions of [hpx#8886](https://github.com/TheHPXProject/hpx/pull/8886) (5.8).
 - The design note on Qwen3-4B's matrix products ([step 9](https://github.com/TheHPXProject/AccretiX/issues/26), 5.6), which needs knowledge of tt-metal and TT-NN.
 
 ## 8. Rules for contributions
@@ -526,7 +527,6 @@ The card machine was back on 2026-12-23 at 08:18 and went down again at 11:20; i
 These are the maintainer's to decide, collected from the study:
 
 - Where [`hpx-engine`](https://github.com/TheHPXProject/llama.cpp/tree/hpx-engine) goes as a pull request: upstream llama.cpp or a fork.
-- Named chunk functions in HPX's algorithms, so that [find](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_find_hpx_find.html), [minmax](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_minmax_hpx_minmax_element.html) and [mismatch](https://docs.hpx.dev/latest/html/libs/core/algorithms/api/algorithms_mismatch_hpx_mismatch.html) can run on the Tensix cores.
 - Whether the parcelport moves to the uncached aliases, after the card runs and after the cause of the crash is known.
 - Who owns the model if any locality may end, and whether migration between x86-64 and RISC-V is to be supported.
 - Why HPX keeps the AGAS cache off for migratable components (since [`51b99b31f9`](https://github.com/TheHPXProject/hpx/commit/51b99b31f9c86e566ee83555cfbf95cb3e00e302), 2016), and whether that can change.
