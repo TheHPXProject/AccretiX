@@ -521,8 +521,9 @@ int main(int argc, char* argv[])
         ("model-kv-unified", value<bool>()->default_value(false),
          "whether all conversations of the language model share one cache, "
          "in which each grows as long as there are free cells, instead of "
-         "a stream of the same size for each; a full cache makes the model "
-         "fail, it doesn't evict yet")
+         "a stream of the same size for each; a request that doesn't fit "
+         "evicts conversations that don't decode, which with --model-kv-store "
+         "are imported from the store on their next request")
         ("model-kv-cells", value<std::size_t>()->default_value(0),
          "the cells of the language model's cache in all, for all "
          "conversations together; 0: 4096 for each place and each kept "

@@ -64,8 +64,11 @@ namespace agents {
         // \param kv_unified whether all conversations share one cache, in
         //                 which each can grow as long as there are free
         //                 cells, instead of a stream of kv_cells / sequences
-        //                 cells for each sequence. A full cache makes the
-        //                 engine fail, it doesn't evict yet.
+        //                 cells for each sequence. A request whose prompt
+        //                 and reply don't fit next to the others makes the
+        //                 engine evict conversations that don't decode,
+        //                 least recently used first; with the KV store each
+        //                 goes there first and its next request imports it.
         // \param kv_cells the cells of the cache in all; 0: 4096 for each
         //                 sequence, places + kept
         // \param kv_store the KV store, see above; invalid: none. Needs
