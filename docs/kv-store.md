@@ -56,6 +56,7 @@ These numbers are computed, not measured.
 3. The parts: the cut on append when the hash matches.
 4. AccretiX:
    - the KV store component ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17));
-   - the model using it: parts to the store, owner epochs, the import of conversations it doesn't know ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)); restoring evicted conversations is missing;
-   - runs of `heat.txt` and `mixed.txt` with more conversations than sequences, and a migration of the store during a run.
+   - the model using it: parts to the store, owner epochs, the import of conversations it doesn't know ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33));
+   - evictions from one shared cache to the store and imports back at the next turn ([llama.cpp#12](https://github.com/TheHPXProject/llama.cpp/pull/12), [AccretiX#38](https://github.com/TheHPXProject/AccretiX/pull/38)); `heat.txt` with 8192 cells, more conversations than fit at once, 30 of 30;
+   - runs of `mixed.txt` with more conversations than fit, and a migration of the store during a run.
 5. Separately: the history of the first call, so that prompts continue exactly.
