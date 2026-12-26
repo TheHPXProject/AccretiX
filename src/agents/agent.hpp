@@ -89,9 +89,7 @@ namespace agents { namespace server {
         template <typename Archive>
         void serialize(Archive& ar, unsigned)
         {
-            // clang-format off
-                ar & conversation_ & model_ & hub_;
-            // clang-format on
+            ar & conversation_ & model_ & hub_;
         }
 
         // the address as this class, not as the base class

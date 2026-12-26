@@ -15,7 +15,7 @@ The design of AccretiX's KV store (2026-12-24), the component behind the KV back
 
 - **The KV store** is a component on the host. It holds the parts of **every conversation from its first turn**, and like every component of AccretiX it is migratable (`named_target(where, find_root_locality())`). It is both where a cache goes when it loses its sequence, and the backup when the model's locality is lost.
 - **The engine only produces parts.** After each step it exports what the step added: the copy out of the cache runs on the engine's task, and building and sending the part runs on another HPX task. The export is InferX's `export_range`, [RohanOnKeys/llama.cpp#1](https://github.com/RohanOnKeys/llama.cpp/pull/1). For each session the engine remembers how far it has exported.
-- **The model component restores.** The engine reports each eviction. On the next request of an evicted conversation, the model component:
+- **The model component restores.** The engine is to report each eviction (not built yet). On the next request of an evicted conversation, the model component:
   1. fetches the conversation's parts from the store;
   2. imports them (`import_parts`, which checks all parts first and then loads them in one step);
   3. submits the request.
@@ -23,14 +23,16 @@ The design of AccretiX's KV store (2026-12-24), the component behind the KV back
 
 ## Trims
 
-This part is proposed, not built. Reusing the longest common prefix trims what the engine kept past `matched`, but leaves the cache of `[0, matched)` unchanged, so the store's parts of that range stay right. Each part carries `from` and a hash of the session's tokens before `from`. On an append whose hash matches, the store cuts the session back to `from` first. The engine's next part then starts at the kept prefix ([llama.cpp#9](https://github.com/TheHPXProject/llama.cpp/pull/9), [AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)).
+Reusing the longest common prefix trims what the engine kept past `matched`, but leaves the cache of `[0, matched)` unchanged, so the store's parts of that range stay right. Each part carries `from` and a hash of the session's tokens before `from`. On an append whose hash matches, the store cuts the session back to `from` first. The engine's next part then starts at the kept prefix ([llama.cpp#9](https://github.com/TheHPXProject/llama.cpp/pull/9), [AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17)).
 
 ## Order and stale writers
 
-This part is proposed, not built.
+- HPX doesn't order the actions sent to one component. So the engine sends a session's next part only after the previous one has arrived (a chain of futures per session, [llama.cpp#8](https://github.com/TheHPXProject/llama.cpp/pull/8)); the model's `part_sink` returns the future of `add_part`. Parts of different sessions go in parallel.
+- InferX's owner epochs carry over ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)): each model instance claims the store and gets a higher epoch, and the store takes parts and erases only from the current one. A model locality that was replaced but is still running can't overwrite the new owner's parts. An erase fences the conversation until the next claim, so a part that arrives after the final answer is refused.
 
-- HPX doesn't order the actions sent to one component. So the engine sends a session's next part only after the previous one has arrived (a chain of futures per session). Parts of different sessions go in parallel.
-- InferX's owner epochs carry over: the store takes parts only from the current owner of a session. A model locality that was replaced but is still running can't overwrite the new owner's parts.
+## After a lost hub
+
+The model knows a conversation by its kind, its number and its question. A hub that replaces a lost one is asked the questions without an answer again; each keeps its number (its index), so the new hub's model finds their parts in the store, imports them before their first request, and erases them on their answers ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)).
 
 ## Memory
 
@@ -54,6 +56,6 @@ These numbers are computed, not measured.
 3. The parts: the cut on append when the hash matches.
 4. AccretiX:
    - the KV store component ([AccretiX#17](https://github.com/TheHPXProject/AccretiX/pull/17));
-   - the model component's restore path;
+   - the model using it: parts to the store, owner epochs, the import of conversations it doesn't know ([AccretiX#33](https://github.com/TheHPXProject/AccretiX/pull/33)); restoring evicted conversations is missing;
    - runs of `heat.txt` and `mixed.txt` with more conversations than sequences, and a migration of the store during a run.
 5. Separately: the history of the first call, so that prompts continue exactly.

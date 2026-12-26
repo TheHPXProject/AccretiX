@@ -11,6 +11,7 @@
 #include <hpx/serialization/output_archive.hpp>
 #include <hpx/serialization/serialize.hpp>
 #include <hpx/serialization/string.hpp>
+#include <hpx/serialization/traits/is_bitwise_serializable.hpp>
 #include <hpx/serialization/vector.hpp>
 
 #include "session_parts.h"
@@ -20,32 +21,35 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
-// HPX serializes a part in llama.cpp's wire format (session_part_to_bytes),
-// checked again when it is read
-inline void serialize(
-    hpx::serialization::output_archive& ar, session_part& part, unsigned)
+// A layout is seven 32-bit integers without padding: HPX copies it as it
+// is, and calls serialize() only where the two ends differ in endianness.
+static_assert(std::has_unique_object_representations_v<session_kv_layout>);
+HPX_IS_BITWISE_SERIALIZABLE(session_kv_layout)
+
+template <typename Archive>
+void serialize(Archive& ar, session_kv_layout& l, unsigned)
 {
-    std::vector<std::uint8_t> bytes = session_part_to_bytes(part);
-    ar << bytes;
+    ar & l.n_layer & l.n_head_kv & l.head_dim_k & l.head_dim_v;
+    ar & l.k_type & l.v_type & l.v_trans;
 }
 
-inline void serialize(
-    hpx::serialization::input_archive& ar, session_part& part, unsigned)
+// HPX serializes a part field by field and its payload as it is, not a
+// temporary copy in llama.cpp's wire format: HPX doesn't copy an array above
+// its zero-copy threshold (8 KB by default) but sends it from where it is,
+// after the serialization has returned. The part itself lives as long as
+// the parcel that holds it. A part read isn't checked here: with zero-copy
+// receive the payload arrives after this has returned. add() checks it.
+template <typename Archive>
+void serialize(Archive& ar, session_part& part, unsigned)
 {
-    std::vector<std::uint8_t> bytes;
-    ar >> bytes;
-    session_part read = session_part_from_bytes(bytes.data(), bytes.size());
-    // from_bytes checks only the framing: the checksums, the layout and the
-    // range as add() does, so that a moved store holds only valid parts
-    std::string const problem = session_part_check(read);
-    if (!problem.empty())
-    {
-        throw std::runtime_error("a serialized KV part is invalid: " + problem);
-    }
-    part = std::move(read);
+    session_part_header& h = part.header;
+    ar & h.format_version & h.session_id & h.from & h.to & h.model_id;
+    ar & h.layout & h.prefix_hash & h.payload_bytes & h.payload_checksum;
+    ar & h.header_checksum & part.payload;
 }
 
 namespace agents {
@@ -123,9 +127,7 @@ namespace agents {
         template <typename Archive>
         void serialize(Archive& ar, unsigned)
         {
-            // clang-format off
             ar & sessions_ & payload_bytes_;
-            // clang-format on
         }
 
         std::map<std::string, session> sessions_;

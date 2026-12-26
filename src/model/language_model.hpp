@@ -7,6 +7,7 @@
 #pragma once
 
 #include <hpx/config.hpp>
+#include <hpx/modules/naming_base.hpp>
 
 #include "agents/conversation.hpp"
 
@@ -34,6 +35,13 @@ namespace agents {
     // new. That needs a prompt that continues the previous prompt and its
     // reply, see with_generation_prompts in language_model.cpp.
     //
+    // With a KV store (kv_store.hpp), the engine sends it a part of each
+    // conversation's cache after each step, and the model claims the store
+    // when it is created, so that only it writes there from then on. A
+    // conversation this model hasn't seen yet, which a model before it had
+    // (with a hub created again, or after the model's locality was lost),
+    // is imported from the store's parts before its first request here.
+    //
     // The interface doesn't show llama.cpp, so that only the file that
     // implements it needs llama.cpp's headers.
     class language_model
@@ -53,9 +61,12 @@ namespace agents {
         // \param prefix_stats  a file for a measurement of the prefill that
         //                 sessions save, one line for each request; empty:
         //                 none
+        // \param kv_store the KV store, see above; invalid: none. Needs
+        //                 sessions.
         language_model(std::string const& path, std::size_t places, int threads,
             bool grammar = false, bool sessions = true, std::size_t kept = 0,
-            std::string const& prefix_stats = {});
+            std::string const& prefix_stats = {},
+            hpx::id_type const& kv_store = hpx::invalid_id);
 
         // stops the engine, and frees the model
         ~language_model();
@@ -69,6 +80,11 @@ namespace agents {
         // call gives a call without a name, which run_tool reports as an
         // error.
         tool_call next_call(conversation const& c);
+
+        // The conversation has its outcome: the KV store forgets it, and
+        // takes none of its parts that are still on their way (a newer owner
+        // keeps it). Throws if the store refuses.
+        void end(conversation const& c);
 
     private:
         struct impl;
