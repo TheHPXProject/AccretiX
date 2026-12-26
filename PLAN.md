@@ -163,7 +163,7 @@ Twelve workstreams, each with what is done, what is missing, where to start, and
 - **Hub step 7:** [`hpx::finalize`](https://docs.hpx.dev/latest/html/libs/full/init_runtime/api/finalize_hpx_finalize.html) ends the started localities: merged in [AccretiX#11](https://github.com/TheHPXProject/AccretiX/pull/11) (2026-12-23). Against HPX master `474bfc52d0` all 31 tests pass, the 9 with started localities in 10 of 10 rounds (on a cluster node, 2026-12-23). Still to be run on the card, as part of [step 7f](https://github.com/TheHPXProject/AccretiX/issues/19).
 - **Stage 3 with Tensix cores on the card** ([step 7f](https://github.com/TheHPXProject/AccretiX/issues/19)): kills, parks and moves of agents that hold Tensix cores, and the time to recover.
 - **`discovery_lost_locality` in HPX's CI** ([`supervision_dispatch.discovery_lost_locality`](https://github.com/TheHPXProject/hpx/blob/master/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp)): the test hangs now and then until the timeout, on all platforms (Windows Release 4 times, Linux Debug 3 times, macOS Debug once, 2026-12-19 to 2026-12-23), always right after `discovery_auto_join`, without a failed check. Separately, in [`test_slow_locality`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/components/supervision_dispatch/tests/unit/discovery_lost_locality.cpp#L129) the join of a live peer took more than 5 s when a slow peer was in the same discovery pass, in the MSVC CI on 2026-12-22, on two unrelated PRs. Neither reproduced on Rostam, also not in CI's image; [#8919](https://github.com/TheHPXProject/hpx/pull/8919) (merged 2026-12-24) added progress lines to the test, so that the next hang names the step that waits.
-- **Open supervision PRs in HPX** (milestone 2.2.0) that AccretiX will want: see section 6.
+- **Open supervision PRs in HPX** (milestone 2.2.0) that AccretiX will want: see [section 6.1](#61-open).
 - **Localities that come and go over the network-on-chip parcelport**: works on files, not yet on the card; see section 5.10.
 - [`hpx.enable_fault_tolerance`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/libs/core/runtime_configuration/src/runtime_configuration.cpp#L206) has to stay off: with it, messages to an unreachable locality stay queued and supervision doesn't notice the loss. Whether that can change is open.
 
@@ -343,12 +343,12 @@ A new kind of agent is a well-contained contribution: a kernel, its tools, a def
 - [`parcelport_blackhole`](https://github.com/TheHPXProject/hpx-blackhole-modules/tree/main/libs/full/parcelport_blackhole) ([modules#1](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/1)) carries messages between the nodes through a reserved 16 MB block per node, written over the network-on-chip. An empty remote call takes 80 to 104 µs against 486 µs over TCP; 2.1 to 2.4 Gbit/s against 0.3; the stencil runs 4 times faster. A 50-minute run with 4.8M calls was correct.
 - **A parcelport between host and card over PCIe** ([hpx-blackhole-modules#40](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/40), merged 2026-12-25, with #36, #38 and #39, and [hpx#8928](https://github.com/TheHPXProject/hpx/pull/8928)): the host is a peer of the nodes in the blackhole parcelport. Between the host and node 0 at 1750 MHz: a round trip of 46 to 48 µs against 0.4 to 4 ms over TCP; host to node 4.3 to 4.5 Gbit/s for a `std::vector`, 6.5 Gbit/s with `serialize_buffer` or a `std::vector` with `default_init_allocator`, against 0.7 to 1.0 over TCP; node to host 1.25 to 1.5 Gbit/s against 0.36, at the PCIe tile's limit for writes from the card. The module `bh_nodes` sets the host's window, so programs on the nodes need no root for it ([blackhole-card-setup#2](https://github.com/TheHPXProject/blackhole-card-setup/pull/2), on the nodes since 2026-12-25).
 - **The host with all four nodes over the PCIe parcelport** (2026-12-25): the pingpong between the host and two or four nodes gives each node 46.8 to 47.5 µs round trip and 4.5 to 4.7 Gbit/s from the host; HPX's remote action tests pass with the host and the four nodes as five localities; HPX's `1d_stencil_8` on the host and the four nodes takes 0.57 s over the parcelport against 1.10 s over TCP. The stencil first hung in its shutdown whenever x86 and riscv64 localities ran it together, over TCP too: Ubuntu's linker left HPX's iostreams component out of the host's program, and the nodes then waited for the console's stream objects. Fixed in [hpx#8975](https://github.com/TheHPXProject/hpx/pull/8975) (component dependencies kept with `--as-needed` linkers, and the iostreams shutdown doesn't wait if nothing was written); checked on the card with builds of it. Everything for the nodes has to be built with `-march=rv64gcv`, or the parcelport copies with 8-byte stores and the stencil takes 1.30 s ([modules#41](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/41) documents it and warns at configure time).
-- **Localities that come and go in the blackhole parcelport** (2026-12-25, not merged yet: [hpx#8996](https://github.com/TheHPXProject/hpx/pull/8996) for HPX's mailbox parcelports, [hpx-blackhole-modules#42](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/42) for the blackhole parcelport): localities join a running program over the parcelport, leave it with `hpx::disconnect`, and die. A death is noticed by the parcelport's heartbeat, or when HPX disconnects the locality. A new locality can start on the node of one that has ended. Parcels to a peer that is gone fail with `locality_was_disconnected` instead of hanging. A locality launched with [`launch_connecting_locality`](https://docs.hpx.dev/latest/html/components/process/api/process.html), as AccretiX launches them, needs no setting of the parcelport: it finds its node number itself, and the other settings come from the environment or the nodes' configuration. Checked on files on one machine (the parcelport can use files instead of the card's memory): a test of nodes that join, leave, are killed and start again passes, and so do HPX's tests of late connecting localities (`locality_name`, `locality_id_reuse`, `decref_departed_locality`, `find_symbols_lost_locality`, `launch_process_on_host`), run unchanged over the parcelport. Two problems in HPX turned up: a locality connecting late got its registration answer through the new parcelport, which it doesn't read yet (fixed in the same series), and the last worker of a stopping locality stopped doing background work, so that parcels waited for their timeout ([hpx#8993](https://github.com/TheHPXProject/hpx/pull/8993), open; without it `locality_name` takes 21 s instead of 6 s).
+- **Localities that come and go in the blackhole parcelport** (2026-12-25, not merged yet: [hpx#8996](https://github.com/TheHPXProject/hpx/pull/8996) for HPX's mailbox parcelports, [hpx-blackhole-modules#42](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/42) for the blackhole parcelport): localities join a running program over the parcelport, leave it with `hpx::disconnect`, and die. A death is noticed by the parcelport's heartbeat, or when HPX disconnects the locality. A new locality can start on the node of one that has ended. Parcels to a peer that is gone fail with `locality_was_disconnected` instead of hanging. A locality launched with [`launch_connecting_locality`](https://docs.hpx.dev/latest/html/components/process/api/process.html), as AccretiX launches them, needs no setting of the parcelport: it finds its node number itself, and the other settings come from the environment or the nodes' configuration. Checked on files on one machine (the parcelport can use files instead of the card's memory): a test of nodes that join, leave, are killed and start again passes, and so do HPX's tests of late connecting localities (`locality_name`, `locality_id_reuse`, `decref_departed_locality`, `find_symbols_lost_locality`, `launch_process_on_host`), run unchanged over the parcelport. Two problems in HPX turned up: a locality connecting late got its registration answer through the new parcelport, which it doesn't read yet (fixed in the same series), and the last worker of a stopping locality stopped doing background work, so that parcels waited for their timeout ([hpx#8993](https://github.com/TheHPXProject/hpx/pull/8993), merged 2026-12-26; without it `locality_name` takes 21 s instead of 6 s).
 - Host and card are also one HPX program over TCP. The host is in the nodes' network through tt-bh-linux's virtio network and a TAP device: a call between host and card takes about 0.4 ms, 46 MB/s from node to host, 136 MB/s back.
 
 **Missing or open**
 
-- **AccretiX's runs over the PCIe parcelport** (they use TCP today): the parcelport takes localities that come and go now (see above). What is left: merging [hpx#8996](https://github.com/TheHPXProject/hpx/pull/8996), [hpx-blackhole-modules#42](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/42) and [hpx#8993](https://github.com/TheHPXProject/hpx/pull/8993), the node number from the `bh_nodes` driver and the launch onto a node with `on_host` (both only on the card), runs on the card, then AccretiX's stage 3 runs over the parcelport, which have to give the same answers as over TCP.
+- **AccretiX's runs over the PCIe parcelport** (they use TCP today): the parcelport takes localities that come and go now (see above). What is left: merging [hpx#8996](https://github.com/TheHPXProject/hpx/pull/8996) and [hpx-blackhole-modules#42](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/42) ([hpx#8993](https://github.com/TheHPXProject/hpx/pull/8993) is merged), the node number from the `bh_nodes` driver and the launch onto a node with `on_host` (both only on the card), runs on the card, then AccretiX's stage 3 runs over the parcelport, which have to give the same answers as over TCP.
 - [modules#34](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/34), all nodes reaching the blocks through their uncached aliases, is closed unmerged: the uncached setting froze the machine (see the caution below) and isn't used.
 - **Caution:** the card runs started on 2026-12-22 began with #34, and the card machine went down during them. What is known: it froze a few seconds into a check of remote calls between two nodes with #34 (first with the uncached setting off, then on), and left no log line, neither on the host nor on the nodes; a node's console, which reaches the host through the card, read zeros at that moment. So the card most likely stopped answering the host over PCIe; which half of the check caused it is not known. Until it is, the uncached setting must not be used on the card. A hardware watchdog was installed, but it does not recover the machine from a hang of the card; runs on the card go one small step at a time. A step-by-step plan to find out exists.
 - Faster remote calls: most of the 80 to 104 µs is HPX overhead (finding the destination costs 16 µs).
@@ -370,22 +370,121 @@ This waits for the second card (maintainer, 2026-12-22). Planned is a second pat
 
 Single-card assumptions to remove: [`card_node()`](https://github.com/TheHPXProject/hpx-blackhole-modules/blob/e4c0740ce2db2d5f27e88f7aeb37579c68693552/libs/core/async_tensix/include/hpx/async_tensix/device_memory.hpp#L141) returns 0 to 3, AccretiX's `--tensix-node`, and the card tools reset only `/dev/tenstorrent/0`. Two cards didn't boot in the one PC tried so far.
 
-## 6. Open HPX pull requests that AccretiX needs or uses
+## 6. HPX pull requests that AccretiX needs or uses
 
-All but #8975 wait for 2.2.0. [#8887](https://github.com/TheHPXProject/hpx/pull/8887) (explicit locality names, checkpoints that refer to localities by name) and [#8902](https://github.com/TheHPXProject/hpx/pull/8902) (re-create stored components without knowing their type) were merged on 2026-12-24, [#8901](https://github.com/TheHPXProject/hpx/pull/8901) (a message lost to a killed locality reported to its write handlers) was merged on 2026-12-23.
+### 6.1 Open
+
+As of 2026-12-26. [#8975](https://github.com/TheHPXProject/hpx/pull/8975) and [#8996](https://github.com/TheHPXProject/hpx/pull/8996) are on 2.1.0, the others wait for 2.2.0. [#8767](https://github.com/TheHPXProject/hpx/pull/8767) was closed in favor of [#8771](https://github.com/TheHPXProject/hpx/pull/8771) (2026-12-25).
 
 | PR | what | milestone |
 | --- | --- | --- |
 | [#8975](https://github.com/TheHPXProject/hpx/pull/8975) | no shutdown hang when localities differ in their components (x86 host with riscv64 nodes) | 2.1.0 |
+| [#8996](https://github.com/TheHPXProject/hpx/pull/8996) | the mailbox parcelports take peers that come and go, needed for AccretiX over the PCIe parcelport (5.10) | 2.1.0 |
 | [#8869](https://github.com/TheHPXProject/hpx/pull/8869) | component storage: ask the storage if its answer was lost | 2.2.0 |
 | [#8853](https://github.com/TheHPXProject/hpx/pull/8853) | delete pending [`named_target`](https://github.com/TheHPXProject/hpx/blob/92da351ed24739d26e251f787887b003f34486ec/libs/full/distribution_policies/include/hpx/distribution_policies/named_target_distribution_policy.hpp#L194) objects when an owner is lost | 2.2.0 |
 | [#8843](https://github.com/TheHPXProject/hpx/pull/8843) | return replenished credits when an AGAS name is unbound during a split | 2.2.0 |
 | [#8830](https://github.com/TheHPXProject/hpx/pull/8830), [#8791](https://github.com/TheHPXProject/hpx/pull/8791), [#8789](https://github.com/TheHPXProject/hpx/pull/8789) | supervision: the seeded started event, observers before a peer restart, peer state until its last registry leaves | 2.2.0 |
 | [#8765](https://github.com/TheHPXProject/hpx/pull/8765), [#8764](https://github.com/TheHPXProject/hpx/pull/8764) | abandon only calls before a peer fence; bounded termination probes | 2.2.0 |
-| [#8769](https://github.com/TheHPXProject/hpx/pull/8769), [#8771](https://github.com/TheHPXProject/hpx/pull/8771), [#8767](https://github.com/TheHPXProject/hpx/pull/8767) | TCP: asynchronous connects, bounded flush at shutdown and with a frozen peer | 2.2.0 |
+| [#8769](https://github.com/TheHPXProject/hpx/pull/8769), [#8771](https://github.com/TheHPXProject/hpx/pull/8771) | TCP: asynchronous connects, bounded flush at shutdown, also with a frozen peer | 2.2.0 |
 | [#8786](https://github.com/TheHPXProject/hpx/pull/8786) | cancel a pending AGAS symbol namespace subscription | 2.2.0 |
 
 Open follow-up issues from stage 3, all 2.2.0: [#8762](https://github.com/TheHPXProject/hpx/issues/8762), [#8763](https://github.com/TheHPXProject/hpx/issues/8763), [#8772](https://github.com/TheHPXProject/hpx/issues/8772), [#8775](https://github.com/TheHPXProject/hpx/issues/8775) to [#8782](https://github.com/TheHPXProject/hpx/issues/8782), [#8784](https://github.com/TheHPXProject/hpx/issues/8784) and [#8785](https://github.com/TheHPXProject/hpx/issues/8785). [#8761](https://github.com/TheHPXProject/hpx/issues/8761) is closed; [#8783](https://github.com/TheHPXProject/hpx/pull/8783) is a pull request, merged.
+
+### 6.2 Merged
+
+The HPX pull requests that AccretiX, its studies or its stages needed or found, merged into HPX master (62 of them, dates in US Central time). Unless marked, they are on milestone 2.1.0.
+
+**Localities that come and go, and supervision (stage 3)**
+
+| PR | what | merged |
+| --- | --- | --- |
+| [#8721](https://github.com/TheHPXProject/hpx/pull/8721) | Complete the calls still waiting when a locality disconnects | 2026-12-19 |
+| [#8722](https://github.com/TheHPXProject/hpx/pull/8722) | Let register_observer return without waiting for its first notification | 2026-12-20 |
+| [#8723](https://github.com/TheHPXProject/hpx/pull/8723) | Let each pass of supervision's failure detection wait at most poll_timeout | 2026-12-19 |
+| [#8724](https://github.com/TheHPXProject/hpx/pull/8724) | Keep the names of supervision registries on locality 0 | 2026-12-20 |
+| [#8725](https://github.com/TheHPXProject/hpx/pull/8725) | Bound the waits for other localities when a locality is removed | 2026-12-20 |
+| [#8726](https://github.com/TheHPXProject/hpx/pull/8726) | Let supervision react when locality 0 is lost | 2026-12-20 |
+| [#8727](https://github.com/TheHPXProject/hpx/pull/8727) | Supervision: discovery policy and auto-join | 2026-12-21 |
+| [#8728](https://github.com/TheHPXProject/hpx/pull/8728) | Stop the supervision loops when the application shuts down | 2026-12-21 |
+| [#8729](https://github.com/TheHPXProject/hpx/pull/8729) | Size the termination detection ring by the highest locality id | 2026-12-21 |
+| [#8732](https://github.com/TheHPXProject/hpx/pull/8732) | Make the handler of fatal signals async-signal-safe | 2026-12-20 |
+| [#8740](https://github.com/TheHPXProject/hpx/pull/8740) | Report a lost locality the same way everywhere | 2026-12-21 |
+| [#8750](https://github.com/TheHPXProject/hpx/pull/8750) | Keep a locality alive for its peers while it discovers them | 2026-12-21 |
+| [#8754](https://github.com/TheHPXProject/hpx/pull/8754) | Hold the work a locality receives before its thread manager runs | 2026-12-20 |
+| [#8783](https://github.com/TheHPXProject/hpx/pull/8783) | Fix a lost terminate request in the set_thread_state test | 2026-12-20 |
+| [#8803](https://github.com/TheHPXProject/hpx/pull/8803) | Don't hang or crash when two localities disconnect at the same time | 2026-12-21 |
+| [#8818](https://github.com/TheHPXProject/hpx/pull/8818) | Keep supervision agents alive while delivering a notification | 2026-12-20 |
+| [#8849](https://github.com/TheHPXProject/hpx/pull/8849) | Supervision: don't let a stuck observer delay the events for others | 2026-12-21 |
+| [#8856](https://github.com/TheHPXProject/hpx/pull/8856) | Don't let lost localities block the shutdown of a locality | 2026-12-21 |
+| [#8875](https://github.com/TheHPXProject/hpx/pull/8875) | Make the supervision failure-detection timeout configurable | 2026-12-22 |
+| [#8883](https://github.com/TheHPXProject/hpx/pull/8883) | Name the lost locality in its error, and find names while a locality is being lost | 2026-12-22 |
+| [#8899](https://github.com/TheHPXProject/hpx/pull/8899) | Never give out a locality id again once its locality has left | 2026-12-22 |
+| [#8919](https://github.com/TheHPXProject/hpx/pull/8919) | Print progress lines in the discovery_lost_locality test | 2026-12-23 |
+
+**Launching localities and naming them**
+
+| PR | what | merged |
+| --- | --- | --- |
+| [#8698](https://github.com/TheHPXProject/hpx/pull/8698) | Launch processes and localities on another host | 2026-12-17 |
+| [#8745](https://github.com/TheHPXProject/hpx/pull/8745) | Let a launched locality report its id to the launcher | 2026-12-20 |
+| [#8755](https://github.com/TheHPXProject/hpx/pull/8755) | Launch a connecting locality without waiting for it to connect | 2026-12-20 |
+| [#8887](https://github.com/TheHPXProject/hpx/pull/8887) | Give localities explicit names (hpx.locality_name) | 2026-12-24 |
+| [#8895](https://github.com/TheHPXProject/hpx/pull/8895) | Fail the synchronous connecting-locality launch if the process exits early (milestone 2.2.0) | 2026-12-22 |
+
+**Components, AGAS and migration (stages 3 and 6)**
+
+| PR | what | merged |
+| --- | --- | --- |
+| [#8704](https://github.com/TheHPXProject/hpx/pull/8704) | Rewrite the component storage, and let AGAS hand deletions to the host of a component | 2026-12-18 |
+| [#8730](https://github.com/TheHPXProject/hpx/pull/8730) | Don't throw when freeing a component that was lost with its locality | 2026-12-19 |
+| [#8731](https://github.com/TheHPXProject/hpx/pull/8731) | Make migration robust against lost localities | 2026-12-21 |
+| [#8802](https://github.com/TheHPXProject/hpx/pull/8802) | Move qualified_name_of to type_support, name value arguments and entities | 2026-12-21 |
+| [#8808](https://github.com/TheHPXProject/hpx/pull/8808) | Don't block on a remote locality in the symbol namespace | 2026-12-21 |
+| [#8816](https://github.com/TheHPXProject/hpx/pull/8816) | Don't send decref requests on the thread destroying an id | 2026-12-20 |
+| [#8861](https://github.com/TheHPXProject/hpx/pull/8861) | Record the type and the ids of stored components (milestone 2.2.0) | 2026-12-21 |
+| [#8873](https://github.com/TheHPXProject/hpx/pull/8873) | Leave out the caller's admission check in dispatch_work for migratable targets | 2026-12-22 |
+| [#8874](https://github.com/TheHPXProject/hpx/pull/8874) | Checkpoints of a component_storage, and a migratable storage | 2026-12-22 |
+| [#8896](https://github.com/TheHPXProject/hpx/pull/8896) | Add hpx::get_plugin_factory for plugins of an application's own kinds | 2026-12-23 |
+| [#8900](https://github.com/TheHPXProject/hpx/pull/8900) | Refuse the id of a locality in the component_storage client constructor | 2026-12-22 |
+| [#8902](https://github.com/TheHPXProject/hpx/pull/8902) | Re-create stored components without knowing their type | 2026-12-23 |
+
+**Parcels and parcelports (5.10)**
+
+| PR | what | merged |
+| --- | --- | --- |
+| [#8640](https://github.com/TheHPXProject/hpx/pull/8640) | Give char its own type code in serialized data | 2026-12-16 |
+| [#8661](https://github.com/TheHPXProject/hpx/pull/8661) | Cache the destination of parcels and look up message handlers without allocating | 2026-12-18 |
+| [#8693](https://github.com/TheHPXProject/hpx/pull/8693) | Keep parcelports with the same priority apart, send directly in the mailbox parcelports | 2026-12-17 |
+| [#8714](https://github.com/TheHPXProject/hpx/pull/8714) | Recognize the default write handler of parcels made in other modules | 2026-12-19 |
+| [#8715](https://github.com/TheHPXProject/hpx/pull/8715) | Report failed TCP connects if node faults are tolerated | 2026-12-18 |
+| [#8733](https://github.com/TheHPXProject/hpx/pull/8733) | Let a TCP locality advertise several addresses | 2026-12-19 |
+| [#8882](https://github.com/TheHPXProject/hpx/pull/8882) | Give up on refused connects once the runtime runs, on any thread | 2026-12-22 |
+| [#8901](https://github.com/TheHPXProject/hpx/pull/8901) | Report a message lost to a killed locality to its write handlers | 2026-12-23 |
+| [#8904](https://github.com/TheHPXProject/hpx/pull/8904) | Optimize parcel encoding and decoding | 2026-12-24 |
+| [#8923](https://github.com/TheHPXProject/hpx/pull/8923) | Encode parcels that need no first pass in one pass | 2026-12-24 |
+| [#8928](https://github.com/TheHPXProject/hpx/pull/8928) | Let a mailbox transport send from private memory | 2026-12-24 |
+| [#8993](https://github.com/TheHPXProject/hpx/pull/8993) | scheduling_loop: a worker that took over goes on with the background work | 2026-12-26 |
+
+**Datapar and tuning (5.8)**
+
+| PR | what | merged |
+| --- | --- | --- |
+| [#8828](https://github.com/TheHPXProject/hpx/pull/8828) | Datapar backends: shared trait defaults, one namespace per backend, backend tags and capabilities, policies carry a backend | 2026-12-22 |
+| [#8884](https://github.com/TheHPXProject/hpx/pull/8884) | Add benchmark_datapar_algorithms, a driver that other executors can use | 2026-12-22 |
+| [#8890](https://github.com/TheHPXProject/hpx/pull/8890) | hpx_tune: areas added from outside the tool | 2026-12-22 |
+| [#8894](https://github.com/TheHPXProject/hpx/pull/8894) | Executor kinds outside the core library register their chunking defaults | 2026-12-22 |
+
+**The card, building and the runtime (5.11)**
+
+| PR | what | merged |
+| --- | --- | --- |
+| [#8626](https://github.com/TheHPXProject/hpx/pull/8626) | Detect the target architecture when cross-compiling | 2026-12-16 |
+| [#8680](https://github.com/TheHPXProject/hpx/pull/8680) | Build modules from other repositories as a part of HPX | 2026-12-18 |
+| [#8703](https://github.com/TheHPXProject/hpx/pull/8703) | Fix the -Wcast-align warnings of GCC on RISC-V | 2026-12-19 |
+| [#8707](https://github.com/TheHPXProject/hpx/pull/8707) | Don't bind worker threads with --hpx:bind=none | 2026-12-18 |
+| [#8766](https://github.com/TheHPXProject/hpx/pull/8766) | List all of HPX's CMake functions in .cmake-format.py, and check it in CI | 2026-12-21 |
+| [#8846](https://github.com/TheHPXProject/hpx/pull/8846) | Name the dependency's file for private dependencies in pkgconfig files | 2026-12-21 |
+| [#8949](https://github.com/TheHPXProject/hpx/pull/8949) | Add hpx.stacks.keep_resident: a resident part of recycled stacks | 2026-12-24 |
 
 ## 7. Getting started
 
