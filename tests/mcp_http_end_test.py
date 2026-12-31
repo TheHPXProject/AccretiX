@@ -245,7 +245,7 @@ def fail_to_start(command, env):
     no URL."""
     with tempfile.TemporaryDirectory() as directory:
         url_file = os.path.join(directory, "url")
-        server = launch(command + ["--hub-locality"], url_file,
+        server = launch(command + ["--state-locality"], url_file,
                         secrets.token_hex(32), env=env)
         return server.wait(SOON) > 0 and not os.path.exists(url_file)
 

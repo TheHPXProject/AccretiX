@@ -1613,6 +1613,159 @@ namespace agents {
         return finish_hub(s, &kept);
     }
 
+    std::size_t serve_questions_apart(model_maker const& make_model,
+        hub_options const& options,
+        std::function<void(hub_provider&)> const& serve,
+        kept_model* const kept)
+    {
+        if (!options.started)
+        {
+            HPX_THROW_EXCEPTION(hpx::error::bad_parameter,
+                "agents::serve_questions_apart",
+                "the hub's locality is started, this needs started localities");
+        }
+
+        struct hub_manager : std::enable_shared_from_this<hub_manager>
+        {
+            model_maker const& make_model;
+            hub_options const& options;
+            kept_model* const kept;
+            hub_provider provider;
+            hpx::mutex mtx;
+            bool stopping = false;
+            bool replacing = false;
+            std::size_t total_requests = 0;
+            std::optional<served_hub> active_hub;
+            hpx::id_type active_where = hpx::invalid_id;
+
+            hub_manager(model_maker const& make_model,
+                hub_options const& options, kept_model* const kept)
+              : make_model(make_model)
+              , options(options)
+              , kept(kept)
+            {
+            }
+
+            void start_hub()
+            {
+                try
+                {
+                    hpx::id_type const where =
+                        options.started.start(locality_use::hub).target;
+                    served_hub s = kept != nullptr ?
+                        create_served_hub(*kept, options, where) :
+                        create_served_hub(make_model(where), options, where);
+
+                    std::optional<served_hub> previous;
+                    {
+                        std::lock_guard<hpx::mutex> lock(mtx);
+                        if (stopping)
+                        {
+                            previous = std::move(s);
+                        }
+                        else
+                        {
+                            previous = std::move(active_hub);
+                            active_hub = std::move(s);
+                            active_where = where;
+                            replacing = false;
+                        }
+                    }
+
+                    if (previous)
+                    {
+                        try
+                        {
+                            std::size_t const n = finish_hub(*previous, kept);
+                            std::lock_guard<hpx::mutex> lock(mtx);
+                            total_requests += n;
+                        }
+                        catch (hpx::exception const&)
+                        {
+                            // The previous hub's locality was lost.
+                        }
+                    }
+
+                    hub new_hub;
+                    {
+                        std::lock_guard<hpx::mutex> lock(mtx);
+                        if (stopping)
+                            return;
+                        new_hub = active_hub->h;
+                    }
+                    provider.publish(std::move(new_hub));
+
+                    std::weak_ptr<hub_manager> weak = shared_from_this();
+                    hpx::supervision::register_observer(where,
+                        [weak, where](hpx::supervision::
+                                lifecycle_event_notification const& n) -> bool {
+                            if (!hpx::supervision::is_terminal(n.event))
+                                return true;
+                            auto self = weak.lock();
+                            if (!self)
+                                return false;
+                            {
+                                std::lock_guard<hpx::mutex> lock(self->mtx);
+                                if (self->stopping || self->replacing ||
+                                    self->active_where != where)
+                                    return false;
+                                self->replacing = true;
+                            }
+                            // this print ensures that supervision module detected
+                            std::fprintf(stderr,
+                                "hub locality lost, replacing...\n");
+                            hpx::post([self]() {
+                                try
+                                {
+                                    self->start_hub();
+                                }
+                                catch (std::exception const& e)
+                                {
+                                    std::fprintf(stderr,
+                                        "hub replacement failed: %s\n",
+                                        e.what());
+                                }
+                            });
+                            return false;
+                        });
+                }
+                catch (...)
+                {
+                    {
+                        std::lock_guard<hpx::mutex> lock(mtx);
+                        replacing = false;
+                    }
+                    provider.shutdown();
+                    throw;
+                }
+            }
+
+            std::size_t stop()
+            {
+                provider.shutdown();
+                std::optional<served_hub> to_finish;
+                {
+                    std::lock_guard<hpx::mutex> lock(mtx);
+                    stopping = true;
+                    to_finish = std::move(active_hub);
+                }
+                if (to_finish)
+                {
+                    std::size_t const n = finish_hub(*to_finish, kept);
+                    std::lock_guard<hpx::mutex> lock(mtx);
+                    total_requests += n;
+                }
+                std::lock_guard<hpx::mutex> lock(mtx);
+                return total_requests;
+            }
+        };
+
+        auto manager = std::make_shared<hub_manager>(make_model, options, kept);
+        manager->start_hub();
+        serve(manager->provider);
+        return manager->stop();
+    }
+
     std::size_t count_agent_names()
     {
         return hpx::agas::find_symbols(hpx::launch::sync, "/0/accretix/hub-*")
