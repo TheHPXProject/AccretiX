@@ -236,6 +236,17 @@ add_unit_test(
   ARGUMENTS --hpx:threads=${ACCRETIX_TEST_THREADS}
 )
 
+# A started locality gets locality 0's hpx.tracing.background_work, here only on
+# locality 0's command line. '!' creates the entry also in an HPX without Tracy,
+# which always records, and then only the setting is compared.
+add_unit_test(
+  started_tracing started_tracing
+  TIMEOUT 120
+  LIBRARIES accretix_agents
+  ARGUMENTS --hpx:threads=${ACCRETIX_TEST_THREADS}
+            --hpx:ini=hpx.tracing.background_work!=0
+)
+
 # The stores that replace lost ones, from their checkpoints. The test starts the
 # localities it kills.
 add_unit_test(
