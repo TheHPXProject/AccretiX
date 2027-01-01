@@ -343,7 +343,7 @@ Without the last two options, HPX prints them once, at the end, for the whole ru
 
 ### Recording with Tracy
 
-If HPX was built with `HPX_WITH_TRACY=ON`, [Tracy](https://github.com/wolfpld/tracy) shows what each locality does over time ([HPX's manual](https://hpx-docs.stellar-group.org/latest/html/manual/profiling_and_tracing.html)). With `--hpx:ini=hpx.tracing.enabled=0`, locality 0 and the locality that the model lives on record only once the model is loaded, also if the recorder is connected before. The other localities that the program starts record from the start; those that `hpxrun.py` starts get the setting too, and don't record with it.
+If HPX was built with `HPX_WITH_TRACY=ON`, [Tracy](https://github.com/wolfpld/tracy) shows what each locality does over time ([HPX's manual](https://hpx-docs.stellar-group.org/latest/html/manual/profiling_and_tracing.html)). With `--hpx:ini=hpx.tracing.enabled=0`, locality 0 and the locality that the model lives on record only once the model is loaded, also if the recorder is connected before. The other localities that the program starts record from the start; those that `hpxrun.py` starts get the setting too, and don't record with it. `hpx.tracing.background_work=0` leaves HPX's rounds of background work out of the recording, which are most of it where a worker has nothing else to do; the localities that the program starts get locality 0's value of it.
 
 ### Keeping the card open
 
