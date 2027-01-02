@@ -682,7 +682,7 @@ A new kind of agent is a well-contained contribution: a kernel, its tools, a def
 **Missing or open**
 
 - **AccretiX's runs over the PCIe parcelport** ([AccretiX#118](https://github.com/TheHPXProject/AccretiX/issues/118)): on the card they use TCP today. With files in place of the card's memory, AccretiX runs over the parcelport without a change to its code, with the same answers (2026-12-30). Its tests pass there as well, once five of them don't count the second process that holds the host's memory as a locality; that correction isn't merged yet. After a program in which a node was killed, the next start waits until that node has been silent for `HPX_PARCELPORT_BLACKHOLE_PEER_TIMEOUT` (30 s by default); a shorter time for AccretiX is still to be chosen. What is left is the card, one small step after the other: the driver's cleanup write alone (below), host and nodes in order, the host killed, then AccretiX's questions, which have to give the same answers as over TCP. The node number from the `bh_nodes` driver and the launch onto a node with `on_host` can only be tried there.
-- **AccretiX with the shared-memory parcelport:** its images, its CI and the options in the [README](README.md) don't turn it on yet. A known limit: with settings that let idle workers sleep long, a message waits until a worker wakes up, as nothing wakes them as the operating system does for TCP. A wake-up in HPX is planned.
+- **AccretiX with the shared-memory parcelport:** prepared for its images, its CI, its tests and the [README](README.md), but not turned on yet, because a test found a hang (2027-01-02). If the agents' locality is killed while the hub's is still starting, the program often stops answering over shared memory: the test got stuck in six of six series, each after at most 7 good runs, while it passed 182 of 182 times over TCP. The cause isn't known yet. Apart from that, AccretiX's tests passed over shared memory in both images of the CI, 149 of 149 and 176 of 176. In the CI, one of the three builds will go on testing with TCP alone, which the card's nodes and the host use between them. A known limit: with settings that let idle workers sleep long, a message waits until a worker wakes up, as nothing wakes them as the operating system does for TCP. A wake-up in HPX is being built.
 - **Large data straight from the host into the card's memory,** with a device conduit beside the parcelport: being built, for the import of conversations first (5.6). It works over TCP as well, and doesn't need the host in the blackhole parcelport, as the card never writes into the host's memory for it.
 - [modules#34](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/34), all nodes reaching the blocks through their uncached aliases, is closed unmerged: the uncached setting froze the machine (see the caution below) and isn't used.
 - **Caution:** the uncached setting of [modules#34](https://github.com/TheHPXProject/hpx-blackhole-modules/pull/34) took the card machine down twice. On 2026-12-22 it froze a few seconds into a check of remote calls between two nodes, without a log line on the host or the nodes. On 2026-12-23 one node streaming into another's block through the uncached alias was fine, but two nodes streaming into each other's blocks through it (16 MB, 16 rounds) froze the machine again. The hardware watchdog did not reboot the machine; it had to be power-cycled. The uncached setting must not be used on the card; runs through the cached windows have gone on since without a hang, one small step at a time.
@@ -757,6 +757,7 @@ As of 2027-01-02. [#8767](https://github.com/TheHPXProject/hpx/pull/8767) was cl
 | [#9064](https://github.com/TheHPXProject/hpx/pull/9064) | answer a repeated late registration again if the first answer was lost | 2.2.0 |
 | [#9127](https://github.com/TheHPXProject/hpx/pull/9127) | shutdown after a disconnect that failed, and an error of its own for a locality that is already gone | none yet |
 | [#9330](https://github.com/TheHPXProject/hpx/pull/9330) | several device conduits at the same time, for instance UCX to other machines and one to the card (5.10) | 2.1.0 |
+| [#9332](https://github.com/TheHPXProject/hpx/pull/9332) | a locality that connects late could wait forever for the answer to its registration, if it got the port of one that had been refused (5.2) | 2.1.0 |
 | [#8635](https://github.com/TheHPXProject/hpx/pull/8635) | an observer that unregisters itself in its own callback | 2.1.0 |
 | [#9081](https://github.com/TheHPXProject/hpx/pull/9081) | a parcel that can't be encoded or sent: the caller gets the original exception | 2.2.0 |
 | [#8794](https://github.com/TheHPXProject/hpx/pull/8794), [#8796](https://github.com/TheHPXProject/hpx/pull/8796) | calls to a component that moves while its locality is lost; commits and cleanup of a migration matched to their attempt | 2.2.0 |
@@ -765,7 +766,7 @@ Open follow-up issues from stage 3, all 2.2.0: [#8762](https://github.com/TheHPX
 
 ### 6.2 Merged
 
-The HPX pull requests that AccretiX or its stages needed or found, or that fix or improve what it uses, merged into HPX master (148 of them until 2027-01-02, dates in US Central time), and 45 optimizations of HPX that this work triggered, at the end. Unless marked, they are on milestone 2.1.0.
+The HPX pull requests that AccretiX or its stages needed or found, or that fix or improve what it uses, merged into HPX master (149 of them until 2027-01-02, dates in US Central time), and 45 optimizations of HPX that this work triggered, at the end. Unless marked, they are on milestone 2.1.0.
 
 **Localities that come and go, and supervision (stage 3)**
 
@@ -859,6 +860,7 @@ The HPX pull requests that AccretiX or its stages needed or found, or that fix o
 | [#8981](https://github.com/TheHPXProject/hpx/pull/8981) | Tolerate a yielding object lock in unmark_as_migrated() | 2026-12-26 |
 | [#9097](https://github.com/TheHPXProject/hpx/pull/9097) | Keep the migratable bit in hpx::unmanaged() | 2026-12-29 |
 | [#9107](https://github.com/TheHPXProject/hpx/pull/9107) | Don't let senders wait for a migrating object | 2026-12-29 |
+| [#9328](https://github.com/TheHPXProject/hpx/pull/9328) | Tie the call of migrate to the locality the object is migrated from | 2027-01-02 |
 
 **Parcels and parcelports (5.10)**
 
