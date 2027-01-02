@@ -16,17 +16,27 @@
 // --parcels matches the messages of HPX_WITH_PARCEL_PROFILING across the
 // recordings: each parcel created in one and received in another, and the task
 // that its action runs in, and tells how long each took on the new timeline.
+//
+// A recording that can't be used is named and left out: one that Tracy can't
+// read, or one without the message.
 
 #include "TracyFileRead.hpp"
 #include "TracyFileWrite.hpp"
 #include "TracyWorker.hpp"
 
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <filesystem>
 #include <limits>
 #include <map>
@@ -34,6 +44,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -293,6 +304,86 @@ namespace {
         return r;
     }
 
+    // Ends the process if Tracy's reader makes no progress for a while
+    void watch_reader()
+    {
+        // Far more than any step takes: Tracy reads 100 MB within seconds
+        constexpr int at_most = 20;    // seconds
+        tracy::LoadProgress const& now = tracy::Worker::GetLoadProgress();
+        std::pair<std::uint64_t, std::uint64_t> last;
+        bool loading = false;
+        for (int still = 0; still != at_most; ++still)
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            // the total is 0 before and after loading
+            if (now.total.load() != 0)
+                loading = true;
+            else if (loading)
+                return;
+            std::pair<std::uint64_t, std::uint64_t> const next(
+                now.progress.load(), now.subProgress.load());
+            if (next != last)
+                still = 0;
+            last = next;
+        }
+        std::_Exit(2);
+    }
+
+    // Whether Tracy can read the recording. If a locality is killed while it
+    // sends a call stack, Tracy saves a count that is one too high, and its
+    // reader then waits forever for data that isn't there, or crashes. So does
+    // a file that is cut off. Neither can be stopped from within the process,
+    // so another one tries first.
+    bool readable(std::string const& file, std::size_t index)
+    {
+        std::fflush(nullptr);
+        pid_t const child = ::fork();
+        if (child < 0)
+        {
+            std::perror("fork");
+            return false;
+        }
+        if (child == 0)
+        {
+            rlimit const no_core{0, 0};
+            ::setrlimit(RLIMIT_CORE, &no_core);
+            // the process that merges tells the same
+            if (!std::freopen("/dev/null", "w", stdout) ||
+                !std::freopen("/dev/null", "w", stderr))
+                std::_Exit(1);
+            std::thread(watch_reader).detach();
+            try
+            {
+                read(file, index);
+            }
+            catch (std::exception const&)
+            {
+                std::_Exit(1);
+            }
+            std::_Exit(0);
+        }
+
+        int status = 0;
+        while (::waitpid(child, &status, 0) < 0)
+        {
+            if (errno != EINTR)
+            {
+                std::perror("waitpid");
+                return false;
+            }
+        }
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+            return true;
+
+        char const* why = "Tracy doesn't accept it";
+        if (WIFSIGNALED(status))
+            why = "Tracy's reader crashes on it";
+        else if (WEXITSTATUS(status) == 2)
+            why = "Tracy's reader hangs on it";
+        std::fprintf(stderr, "can't read %s: %s\n", file.c_str(), why);
+        return false;
+    }
+
     // A field of a parcel message of HPX's Tracy backend, up to the next space
     std::string field(std::string_view text, std::string_view key)
     {
@@ -530,10 +621,18 @@ int main(int argc, char* argv[])
     std::vector<recording> recordings;
     for (std::size_t i = 0; i != inputs.size(); ++i)
     {
-        std::optional<recording> r = read(inputs[i], i);
-        if (!r)
-            return 1;
-        recordings.push_back(std::move(*r));
+        std::optional<recording> r;
+        if (readable(inputs[i], i))
+            r = read(inputs[i], i);
+        if (r)
+            recordings.push_back(std::move(*r));
+        else
+            std::fprintf(stderr, "%s is left out\n", inputs[i].c_str());
+    }
+    if (recordings.empty())
+    {
+        std::fprintf(stderr, "there is no recording to merge\n");
+        return 1;
     }
 
     // The import takes times from 0 on
