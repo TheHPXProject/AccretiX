@@ -50,6 +50,7 @@ add_library(
   accretix_agents SHARED
   agents/agent.cpp
   agents/agent_factory.cpp
+  agents/clock_offset.cpp
   agents/conversation_store.cpp
   agents/coordinator.cpp
   agents/definition.cpp
