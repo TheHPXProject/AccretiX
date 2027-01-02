@@ -122,12 +122,9 @@ namespace {
         return lives_apart(vm, "model-locality");
     }
 
-    // --serve-mcp needs the hub on locality 0, for now
     bool hub_apart(hpx::program_options::variables_map const& vm)
     {
-        return lives_apart(vm, "hub-locality") &&
-            (vm.count("hub-locality") != 0 ||
-                vm["serve-mcp"].as<std::string>().empty());
+        return lives_apart(vm, "hub-locality");
     }
 
     // The HPX worker threads that the language model needs where it lives,
@@ -407,8 +404,8 @@ namespace {
                     })},
             need{"--serve-mcp needs a build with ACCRETIX_WITH_MCP",
                 serve, mcp},
-            need{"--serve-mcp doesn't support --hub-locality yet",
-                serve, !hub_is_apart},
+            need{"--serve-mcp doesn't support --state-locality yet",
+                serve, !vm["state-locality"].as<bool>()},
             need{"--serve-mcp has no question after which something is killed",
                 serve, kills.hub == 0 && kills.model == 0 &&
                     kills.state == 0},
@@ -787,12 +784,13 @@ namespace {
     {
         // the hub has to finish also after an error
         std::exception_ptr error;
-        auto const serve = [&](agents::hub const& h) {
+        auto const serve_with = [&](agents::hub_provider& provider) {
             try
             {
                 char const* const token =
                     std::getenv(agents::mcp::token_variable);
-                agents::mcp::serve(h, vm["serve-mcp"].as<std::string>(),
+                agents::mcp::serve(provider,
+                    vm["serve-mcp"].as<std::string>(),
                     token != nullptr ? token : "");
             }
             catch (std::exception const& e)
@@ -801,10 +799,17 @@ namespace {
                 error = std::current_exception();
             }
         };
-        std::size_t const requests = kept ?
-            agents::serve_questions(*kept, options, serve) :
-            agents::serve_questions(
-                make_model(hpx::find_here()), options, serve);
+        auto const serve_one = [&](agents::hub const& h) {
+            agents::hub_provider provider;
+            provider.publish(h);
+            serve_with(provider);
+        };
+        std::size_t const requests = hub_apart(vm) ?
+            agents::serve_questions_apart(make_model, options, serve_with,
+                kept ? &*kept : nullptr) :
+            kept ? agents::serve_questions(*kept, options, serve_one) :
+                   agents::serve_questions(
+                       make_model(hpx::find_here()), options, serve_one);
         std::printf("%zu requests to the model\n", requests);
         return error ? 1 : 0;
     }

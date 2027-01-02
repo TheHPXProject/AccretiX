@@ -27,7 +27,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <hpx/synchronization/condition_variable.hpp>
+#include <hpx/synchronization/mutex.hpp>
+
 #include <cstdint>
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -578,6 +582,68 @@ namespace agents {
     // The same with a kept model
     std::size_t serve_questions(kept_model& kept, hub_options const& options,
         std::function<void(hub const&)> const& serve);
+
+    // A hub handle paired with its generation, so callers can detect when a
+    // newer hub has replaced a lost one.
+    struct hub_slot
+    {
+        std::uint64_t gen = 0;
+        hub h;
+    };
+
+    // Thread-safe handoff slot for the current hub. The manager publishes a
+    // new hub whenever the active hub locality is replaced; callers wait for
+    // a newer generation if their current hub fails.
+    class hub_provider
+    {
+    public:
+        hub_slot current()
+        {
+            std::lock_guard<hpx::mutex> lock(mtx_);
+            return current_;
+        }
+
+        std::optional<hub_slot> wait_for_newer(std::uint64_t old_gen)
+        {
+            std::unique_lock<hpx::mutex> lock(mtx_);
+            cv_.wait(lock,
+                [&] { return stopping_ || current_.gen > old_gen; });
+            if (stopping_)
+                return std::nullopt;
+            return current_;
+        }
+
+        void publish(hub new_hub)
+        {
+            {
+                std::lock_guard<hpx::mutex> lock(mtx_);
+                current_ = hub_slot{current_.gen + 1, std::move(new_hub)};
+            }
+            cv_.notify_all();
+        }
+
+        void shutdown()
+        {
+            {
+                std::lock_guard<hpx::mutex> lock(mtx_);
+                stopping_ = true;
+            }
+            cv_.notify_all();
+        }
+
+    private:
+        hpx::mutex mtx_;
+        hpx::condition_variable cv_;
+        hub_slot current_;
+        bool stopping_ = false;
+    };
+
+    // Lets a hub on a locality of its own answer questions as they come,
+    // replacing the hub locality via supervision if it is lost.
+    std::size_t serve_questions_apart(model_maker const& make_model,
+        hub_options const& options,
+        std::function<void(hub_provider&)> const& serve,
+        kept_model* kept = nullptr);
 
     // Lets a hub on a locality of its own answer all questions, so that
     // nothing of the hub, the model and the connection to the outside can

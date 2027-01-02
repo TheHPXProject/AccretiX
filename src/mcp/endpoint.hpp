@@ -41,6 +41,6 @@ namespace agents::mcp {
     //
     // Throws std::exception if it can't listen, can't write the file, or if
     // the standard input is neither a pipe nor a terminal.
-    void serve(hub const& h, std::string const& address_file,
+    void serve(hub_provider& provider, std::string const& address_file,
         std::string const& token);
 }    // namespace agents::mcp

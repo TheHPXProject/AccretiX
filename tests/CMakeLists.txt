@@ -1307,6 +1307,15 @@ if(ACCRETIX_WITH_MCP)
 
   add_mcp_test(rod TOOL ask_rod_agent QUESTIONS heat.txt)
 
+  add_test(
+    NAME mcp.hub_locality
+    COMMAND
+      "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/mcp_hub_locality_test.py"
+      $<TARGET_FILE:accretix_mcp> --hpx:threads=${ACCRETIX_TEST_THREADS}
+  )
+  set_tests_properties(mcp.hub_locality PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
   # the model decides which agent a question is for
   add_mcp_test(any TOOL ask QUESTIONS mixed.txt)
 

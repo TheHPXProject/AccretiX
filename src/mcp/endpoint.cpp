@@ -70,37 +70,51 @@ namespace agents::mcp {
             return result;
         }
 
-        // Asks the hub, and waits for the answer. An error is a result as well,
-        // for instance if a locality is lost in a way the hub can't handle.
+        // Asks the hub, and waits for the answer. Retries on transport/locality
+        // loss by waiting for the manager to publish a newer hub.
         nlohmann::json get_answer(
-            hub const& h, agent_kind kind, std::string question)
+            hub_provider& provider, agent_kind kind, std::string question)
         {
-            try
+            constexpr int max_retries = 3;
+            for (int attempt = 0; attempt <= max_retries; ++attempt)
             {
-                outcome const o =
-                    h.ask(std::move(question), std::move(kind)).get();
-                for (std::string const& reason : o.reasons)
-                    std::printf("lost an agent: %s\n", reason.c_str());
-                return make_result(o);
+                auto [gen, h] = provider.current();
+                try
+                {
+                    outcome const o = h.ask(question, kind).get();
+                    for (std::string const& reason : o.reasons)
+                        std::printf("lost an agent: %s\n", reason.c_str());
+                    return make_result(o);
+                }
+                catch (hpx::exception const& e)
+                {
+                    if (attempt == max_retries)
+                        return ::mcp::make_tool_error_result(e.what());
+                    auto next = provider.wait_for_newer(gen);
+                    if (!next)
+                        return ::mcp::make_tool_error_result(
+                            "hub is shutting down");
+                }
+                catch (std::exception const& e)
+                {
+                    return ::mcp::make_tool_error_result(e.what());
+                }
             }
-            catch (std::exception const& e)
-            {
-                return ::mcp::make_tool_error_result(e.what());
-            }
+            return ::mcp::make_tool_error_result("hub unavailable");
         }
 
         // Asks the hub on an HPX thread, one of tasks. The coroutine waits
         // without blocking the thread that serves the network, and goes on
         // there.
         ::mcp::Task<nlohmann::json> ask(hpx::experimental::task_group& tasks,
-            hub h, agent_kind kind, std::string question)
+            hub_provider& provider, agent_kind kind, std::string question)
         {
             auto start = [&](auto handler) {
                 // the work guard keeps the network's thread running until the
                 // result is there
                 auto const executor = asio::get_associated_executor(handler);
                 tasks.run(hpx::annotated_function(
-                    [h = std::move(h), kind = std::move(kind),
+                    [&provider, kind = std::move(kind),
                         question = std::move(question),
                         guard = asio::make_work_guard(executor),
                         handler = std::move(handler)]() mutable {
@@ -109,7 +123,7 @@ namespace agents::mcp {
                         auto const network = std::move(guard);
                         asio::post(network.get_executor(),
                             [handler = std::move(handler),
-                                result = get_answer(h, std::move(kind),
+                                result = get_answer(provider, std::move(kind),
                                     std::move(question))]() mutable {
                                 std::move(handler)(std::move(result));
                             });
@@ -124,8 +138,8 @@ namespace agents::mcp {
         // Adds a tool that gives questions to agents of the given kind. An
         // empty kind: the model decides.
         void add_tool(::mcp::Server& server,
-            hpx::experimental::task_group& tasks, hub const& h, agent_kind kind,
-            std::string name, std::string description)
+            hpx::experimental::task_group& tasks, hub_provider& provider,
+            agent_kind kind, std::string name, std::string description)
         {
             ::mcp::Tool tool;
             tool.name = std::move(name);
@@ -139,23 +153,23 @@ namespace agents::mcp {
                                 "needs. The agent knows nothing else."}}}}},
                 {"required", {"question"}}};
             server.add_raw_tool(tool,
-                [&tasks, h, kind = std::move(kind)](
+                [&tasks, &provider, kind = std::move(kind)](
                     nlohmann::json const& arguments)
                     -> ::mcp::Task<nlohmann::json> {
-                    return ask(tasks, h, kind,
+                    return ask(tasks, provider, kind,
                         arguments.at("question").get<std::string>());
                 });
         }
 
         void add_tools(::mcp::Server& server,
-            hpx::experimental::task_group& tasks, hub const& h)
+            hpx::experimental::task_group& tasks, hub_provider& provider)
         {
             for (definition const* d : all_definitions())
             {
-                add_tool(server, tasks, h, d->kind(),
+                add_tool(server, tasks, provider, d->kind(),
                     hpx::util::format("ask_{}_agent", d->name), d->description);
             }
-            add_tool(server, tasks, h, {}, "ask",
+            add_tool(server, tasks, provider, {}, "ask",
                 "Answers a question that any of the agents can answer, and "
                 "chooses the agent for it");
         }
@@ -191,8 +205,8 @@ namespace agents::mcp {
         }
     }    // namespace
 
-    void serve(
-        hub const& h, std::string const& address_file, std::string const& token)
+    void serve(hub_provider& provider, std::string const& address_file,
+        std::string const& token)
     {
         if (token.empty())
         {
@@ -205,7 +219,7 @@ namespace agents::mcp {
         hpx::experimental::task_group tasks;
 
         ::mcp::Server server("accretix", "1.0.0");
-        add_tools(server, tasks, h);
+        add_tools(server, tasks, provider);
 
         // listens from here on
         ::mcp::StreamableHttpSessionManager endpoint(

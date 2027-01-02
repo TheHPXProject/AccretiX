@@ -278,7 +278,7 @@ def close_with_open_call(command, **options):
 def fail_to_start(command, **options):
     """Also if the program that starts the server ignores SIGCHLD."""
     client = Client(
-        command + ["--hub-locality"],
+        command + ["--state-locality"],
         preexec_fn=lambda: signal.signal(signal.SIGCHLD, signal.SIG_IGN),
         **options)
     return client.server.wait(SOON) != 0
