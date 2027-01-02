@@ -184,6 +184,14 @@ add_unit_test(
   ARGUMENTS --hpx:threads=${ACCRETIX_TEST_THREADS}
 )
 
+# The offset of a locality's clock to locality 0's, which lines up the Tracy
+# recordings of the localities
+add_unit_test(
+  clock_offset clock_offset MOVED
+  LIBRARIES accretix_agents HPX::wrap_main
+  ARGUMENTS --hpx:threads=${ACCRETIX_TEST_THREADS}
+)
+
 # Recording starts with the model, here and on the other locality. Only an HPX
 # with Tracy can leave out what comes before.
 add_unit_test(
