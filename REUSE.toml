@@ -32,3 +32,10 @@ path = "examples/*.txt"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 TheHPXProject"
 SPDX-License-Identifier = "BSL-1.0"
+
+# Skills start with their name and description, before any comment
+[[annotations]]
+path = "skills/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 TheHPXProject"
+SPDX-License-Identifier = "BSL-1.0"
