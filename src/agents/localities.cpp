@@ -10,6 +10,7 @@
 #include <hpx/modules/supervision.hpp>
 #include <hpx/supervision_dispatch.hpp>
 
+#include "agents/clock_offset.hpp"
 #include "agents/futures.hpp"
 #include "agents/localities.hpp"
 #include "agents/process_end.hpp"
@@ -1741,6 +1742,10 @@ namespace agents {
         //   (hpx::supervision::root_locality_failed_exit_code), without HPX's
         //   shutdown, which would wait for locality 0. It finds that out
         //   within the detection time, as locality 0 does for this one.
+        //
+        // Its Tracy recording gets the offset of its clock to locality 0's,
+        // for tools/tracy_merge (agents/clock_offset.hpp).
+        record_clock_offset_for_tracy();
         return 0;
     }
 

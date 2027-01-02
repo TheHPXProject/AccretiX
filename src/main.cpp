@@ -17,6 +17,7 @@
 #include <hpx/modules/string_util.hpp>
 #include <hpx/modules/supervision.hpp>
 
+#include "agents/clock_offset.hpp"
 #include "agents/definition.hpp"
 #include "agents/hub.hpp"
 #include "agents/localities.hpp"
@@ -1005,6 +1006,10 @@ int hpx_main(hpx::program_options::variables_map& vm)
 
     if (std::string const why = check_options(vm); !why.empty())
         return stop(why);
+
+    // The time base of the other localities' Tracy recordings, see
+    // agents/clock_offset.hpp
+    agents::record_clock_offset_for_tracy();
 
     // With --serve-mcp the questions come from other programs
     bool const serve = !vm["serve-mcp"].as<std::string>().empty();
