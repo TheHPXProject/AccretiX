@@ -257,7 +257,11 @@ namespace {
         for (tracy::PlotData const* plot : worker.GetPlots())
         {
             plot_event p;
-            p.name = prefix + worker.GetString(plot->name);
+            // Tracy's own plot of the CPU usage has no name in the recording
+            p.name = prefix +
+                (plot->type == tracy::PlotType::SysTime ?
+                        "CPU usage" :
+                        worker.GetString(plot->name));
             p.format = plot->format;
             for (auto const& point : plot->data)
                 p.data.emplace_back(point.time.Val() + r.shift, point.val);
