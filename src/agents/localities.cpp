@@ -273,6 +273,11 @@ namespace agents {
         // model/model.hpp
         constexpr char const* tracing_entry = "hpx.tracing.enabled";
 
+        // Whether HPX records its rounds of background work. Only HPX with
+        // Tracy has this entry.
+        constexpr char const* background_work_entry =
+            "hpx.tracing.background_work";
+
         // The configuration entry that locality 0 has given to this locality
         std::chrono::seconds get_seconds(
             char const* const entry, std::chrono::seconds const otherwise)
@@ -1279,6 +1284,17 @@ namespace agents {
         arguments.push_back(hpx::util::format("--hpx:ini={}!={}", tracing_entry,
             how.gets_model ? hpx::get_config_entry(tracing_entry, "1") :
                              std::string("1")));
+
+        // As locality 0 has it, also from its command line (--hpx:ini or
+        // --hpx:config), which a new locality doesn't get, or from
+        // HPX_TRACING_BACKGROUND_WORK, which one on another host doesn't inherit
+        if (std::string const background_work =
+                hpx::get_config_entry(background_work_entry, "");
+            !background_work.empty())
+        {
+            arguments.push_back(hpx::util::format(
+                "--hpx:ini={}!={}", background_work_entry, background_work));
+        }
 
         std::vector<hpx::id_type> const known = hpx::find_all_localities();
 
